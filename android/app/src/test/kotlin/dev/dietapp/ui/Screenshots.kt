@@ -112,18 +112,14 @@ class ScreenshotTest {
         override fun onNoteTap(noteId: Long) = Unit
         override fun onBackToToday() = Unit
         override fun onOpenSettings() = Unit
+        override fun onOpenHistory() = Unit
+        override fun onCameraDenied() = Unit
         override fun onCloseSettings() = Unit
         override fun onOpenCamera() = Unit
         override fun onCloseCamera() = Unit
         override fun onPhoto(jpeg: ByteArray) = Unit
         override fun onCameraFailed() = Unit
         override fun onGalleryFailed() = Unit
-        override fun onVoiceListening() = Unit
-        override fun onVoiceText(text: String, final: Boolean) = Unit
-        override fun onVoiceRecording() = Unit
-        override fun onVoiceRecorded(audio: ByteArray, mime: String, filename: String) = Unit
-        override fun onVoiceStopped() = Unit
-        override fun onVoiceProblem(message: String) = Unit
     }
 
     private object NoopFoods : FoodsActions {
@@ -525,7 +521,7 @@ class ScreenshotTest {
             outbox = listOf(
                 OutboxMessage(
                     "f1", "Батон 50 грамм, любительская колбаса мясновъ 100 грамм", false, TODAY, at, OutboxState.Failed,
-                    "Ключ DeepSeek не подошёл (HTTP 402: Insufficient Balance). Проверь его в «О приложении → Агент».", 1,
+                    "Ключ DeepSeek не подошёл (HTTP 402: Insufficient Balance). Проверь его в «Настройки → Агент».", 1,
                 ),
                 OutboxMessage("f2", "Фиш бургер, мороженое", false, TODAY, at.plusSeconds(60), OutboxState.Failed, "Нет связи с агентом.", 3),
             ),
@@ -601,13 +597,13 @@ class ScreenshotTest {
 
     @Test fun lockLight() = shot("lock_light", dark = false) { dev.dietapp.ui.lock.LockScreen(onOpen = {}) }
 
-    @Test fun aboutLockLight() = shot("about_lock_light", dark = false) {
-        AboutScreen(local = false, version = "0.2.0", onBack = {}, onOpenUrl = {}, lockOn = true)
+    @Test fun settingsLockLight() = shot("settings_lock_light", dark = false) {
+        SettingsScreen(SettingsUiState(), onBack = {}, onLogout = {}, lockOn = true)
     }
 
-    @Test fun aboutFontLight() = shot("about_font_light", dark = false) {
-        AboutScreen(
-            local = false, version = "0.2.0", onBack = {}, onOpenUrl = {},
+    @Test fun settingsFontLight() = shot("settings_font_light", dark = false) {
+        SettingsScreen(
+            SettingsUiState(), onBack = {}, onLogout = {},
             font = dev.dietapp.ui.font.FontChoice(dev.dietapp.ui.font.FontKind.File, "VerdanaPro-Regular"),
         )
     }

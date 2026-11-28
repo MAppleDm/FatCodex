@@ -7,16 +7,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,20 +30,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -47,12 +59,14 @@ import dev.dietapp.coreui.AppBubble
 import dev.dietapp.coreui.AppTheme
 import dev.dietapp.coreui.SwipeToDelete
 import dev.dietapp.coreui.AppAppearance
+import dev.dietapp.coreui.CalendarIcon
 import dev.dietapp.coreui.DayLine
 import dev.dietapp.coreui.DaySummary
 import dev.dietapp.coreui.DetailLine
 import dev.dietapp.coreui.EntryEditor
 import dev.dietapp.coreui.EntryRow
 import dev.dietapp.coreui.FeedNote
+import dev.dietapp.coreui.ForwardIcon
 import dev.dietapp.coreui.Hairline
 import dev.dietapp.coreui.IconAction
 import dev.dietapp.coreui.InputBar
@@ -67,14 +81,13 @@ import dev.dietapp.coreui.formatInt
 import dev.dietapp.coreui.formatKg
 import dev.dietapp.data.domain.Entry
 import dev.dietapp.data.domain.EntryStatus
-import dev.dietapp.data.domain.Note
 import dev.dietapp.data.domain.NoteKind
 import dev.dietapp.data.domain.OutboxState
 import dev.dietapp.data.net.OFFLINE_MESSAGE
 import dev.dietapp.ui.camera.CameraCapture
 import dev.dietapp.ui.sound.LocalAddedSound
-import dev.dietapp.voice.VoiceController
 import java.time.format.DateTimeFormatter
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -93,8 +106,6 @@ import dev.dietapp.coreui.formatGrams
 
 private val DayFormat get() = DateTimeFormatter.ofPattern(if (Lang.en) "MMMM d" else "d MMMM", Lang.current.locale)
 
-private class VoiceHolder { var controller: VoiceController? = null }
-
 /**
  * The one screen: day summary on top, the feed in the middle, the input at the bottom.
  * [effects] carries the haptic confirmations; everything else is plain state.
@@ -102,6 +113,8 @@ private class VoiceHolder { var controller: VoiceController? = null }
 @Composable
 fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val sound = LocalAddedSound.current
     LaunchedEffect(effects) {
@@ -113,22 +126,9 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
         }
     }
 
-    // ---- permissions and the two kinds of media input ----
-    val voiceHolder = remember { VoiceHolder() }
-    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) voiceHolder.controller?.start() else actions.onVoiceProblem(Texts.VOICE_DENIED)
-    }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) actions.onOpenCamera() else actions.onVoiceProblem(Texts.CAMERA_DENIED)
+        if (granted) actions.onOpenCamera() else actions.onCameraDenied()
     }
-    val serverSpeech by rememberUpdatedState(!state.capabilities.local)
-    val voice = remember {
-        VoiceController(context, actions, serverSpeech = { serverSpeech }) { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
-            .also { voiceHolder.controller = it }
-    }
-    DisposableEffect(Unit) { onDispose { voice.destroy() } }
-
-    fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     Box(modifier.fillMaxSize().background(AppTheme.colors.background)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
@@ -139,8 +139,26 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
                     .clip(RoundedCornerShape(if (coal) 16.dp else 0.dp))
                     .background(AppTheme.colors.summary),
             ) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("FatCodex", style = AppTheme.type.secondary.copy(color = AppTheme.colors.foreground), modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "FatCodex", style = AppTheme.type.body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        Modifier.testTag("history-date").clip(shape).border(1.dp, AppTheme.colors.border, shape)
+                            .clickable(onClickLabel = Texts.HISTORY, role = Role.Button) {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                actions.onOpenHistory()
+                            }
+                            .defaultMinSize(minHeight = 44.dp).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CalendarIcon(AppTheme.colors.secondary)
+                        Text(state.day.format(DayFormat), style = AppTheme.type.caption)
+                    }
                     IconAction(actions::onOpenSettings, Texts.CD_SETTINGS) { MoreIcon(it) }
                 }
                 DaySummary(
@@ -152,7 +170,6 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
                     expanded = state.summaryExpanded,
                     onToggle = actions::onToggleSummary,
                     modifier = Modifier.testTag("summary"),
-                    date = state.day.format(DayFormat),
                     // another day, or the first load, shows its numbers at once; only a change of this day's total is counted
                     resetKey = state.day to state.loaded,
                 ) { shownKcal -> SummaryDetails(state, shownKcal) }
@@ -173,16 +190,12 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
                 value = state.draft,
                 onValueChange = actions::onDraftChange,
                 onSend = actions::onSend,
-                onMic = {
-                    if (granted(Manifest.permission.RECORD_AUDIO)) voice.toggle(state.voice) else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                },
                 onCamera = {
-                    // no key (local mode): onOpenCamera explains instead, so do not ask for a permission first
-                    if (state.needsKey || granted(Manifest.permission.CAMERA)) actions.onOpenCamera()
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (state.needsKey || granted) actions.onOpenCamera()
                     else cameraPermission.launch(Manifest.permission.CAMERA)
                 },
-                listening = state.voice == VoicePhase.Listening || state.voice == VoicePhase.Recording,
-                placeholder = if (state.voice == VoicePhase.Transcribing) "…" else Texts.INPUT_PLACEHOLDER,
+                placeholder = Texts.INPUT_PLACEHOLDER,
                 modifier = Modifier.navigationBarsPadding(),
             )
         }
@@ -229,17 +242,34 @@ private fun SummaryDetails(state: MainUiState, kcal: Int) {
 @Composable
 private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
     val listState = rememberLazyListState()
-    // follow new lines at the bottom, but do not yank the list around while a row is being edited
-    LaunchedEffect(state.feed.size, state.feed.lastOrNull()?.key) {
-        if (state.feed.isNotEmpty() && state.editing == null) listState.scrollToItem(state.feed.lastIndex)
+    val previous = remember { mutableStateOf<Pair<LocalDate, String?>?>(null) }
+    val last = state.feed.lastOrNull()
+    LaunchedEffect(state.day, state.loaded, state.feed.size, last?.key) {
+        if (!state.loaded) return@LaunchedEffect
+        val before = previous.value
+        previous.value = state.day to last?.key
+        if (state.editing != null || state.feed.isEmpty()) return@LaunchedEffect
+        val oldLastKey = before?.second
+        val wasAtLatest = listState.layoutInfo.visibleItemsInfo.takeLast(2).any { it.key == oldLastKey }
+        if (before?.first != state.day || oldLastKey == null || wasAtLatest || (last is FeedItem.MessageItem && last.key != oldLastKey)) {
+            listState.scrollToItem(state.feed.lastIndex)
+        }
     }
-    if (state.feed.isEmpty() && state.isToday) {
-        Box(modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.BottomStart) {
-            Text(Texts.EMPTY_HINT, style = AppTheme.type.secondary.copy(color = AppTheme.colors.tertiary))
+    if (state.feed.isEmpty()) {
+        Box(modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+            if (state.loaded) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(Texts.NO_DAY_ENTRIES, style = AppTheme.type.body.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
+                    if (state.isToday) Text(Texts.EMPTY_HINT, style = AppTheme.type.secondary, textAlign = TextAlign.Center)
+                }
+            }
         }
         return
     }
-    LazyColumn(modifier.fillMaxWidth().testTag("feed"), state = listState, verticalArrangement = Arrangement.Top) {
+    LazyColumn(
+        modifier.fillMaxWidth().testTag("feed"), state = listState,
+        contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         items(state.feed, key = { it.key }) { item ->
             // No fade-out: a removed row that fades while the list scrolls to the bottom can stay behind as a ghost,
             // drawn over the row that took its place (seen on a device: the answered question over its answer).
@@ -283,7 +313,7 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
                         },
                         isError = failed,
                         progress = step?.let(Texts::agentStep),
-                        onClick = { actions.onMessageTap(m.id) },
+                        onClick = if (p != null && !failed) ({ actions.onMessageTap(m.id) }) else null,
                         modifier = Modifier.testTag("message"),
                     )
                     if (failed) {
@@ -294,7 +324,7 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            p?.error?.let {
+                            p.error?.let {
                                 Text(
                                     it, style = AppTheme.type.secondary.copy(color = AppTheme.colors.error),
                                     modifier = Modifier.padding(end = 8.dp).testTag("failed-note"),
@@ -308,7 +338,7 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
                 is FeedItem.NoteItem -> when {
                     // the user's pick sits on their side of the chat, like a message
                     item.note.kind == NoteKind.Answer ->
-                        MessageRow(item.note.text, status = null, isError = false, modifier = animate.testTag("answer"), newTurn = false) {}
+                        MessageRow(item.note.text, status = null, isError = false, modifier = animate.testTag("answer"), newTurn = false)
                     item.proposal != null -> ProposalCard(item.proposal, actions, animate)
                     item.baseChange != null -> BaseChangeCard(item.baseChange, actions, animate)
                     item.open -> QuestionCard(item.note.text, actions, animate)
@@ -434,40 +464,42 @@ private fun ProposalCard(p: ProposalUi, actions: MainActions, modifier: Modifier
     val t = AppTheme.type
     val c = AppTheme.colors
     AppBubble(modifier.testTag("proposal"), wide = true) {
-        Text(p.question, style = t.body)
+        Text(p.question, style = t.body.copy(fontWeight = FontWeight.SemiBold))
         val custom = p.custom
         if (custom == null) {
+            val shape = RoundedCornerShape(12.dp)
+            Spacer(Modifier.height(8.dp))
             p.choices.forEachIndexed { i, choice ->
-                Hairline(Modifier.padding(top = if (i == 0) 8.dp else 0.dp))
                 Row(
-                    Modifier.fillMaxWidth().tap(enabled = !p.busy) { actions.onProposalPick(p.noteId, i) }
-                        .padding(vertical = 8.dp).testTag("choice"),
+                    Modifier.fillMaxWidth().padding(top = 6.dp).clip(shape).background(c.background)
+                        .border(1.dp, c.border, shape).tap(enabled = !p.busy) { actions.onProposalPick(p.noteId, i) }
+                        .semantics { role = Role.Button }
+                        .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp).testTag("choice"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(choice.name, style = t.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(choice.name, style = t.body)
                         val source = choice.source ?: choice.url?.let(::hostOf) ?: if (choice.estimated) Texts.PROPOSAL_TYPICAL else null
                         Text(
-                            listOfNotNull("${Texts.P} ${num(choice.per100.protein)} · ${Texts.F} ${num(choice.per100.fat)} · ${Texts.C} ${num(choice.per100.carbs)}", source)
-                                .joinToString(" · "),
-                            style = t.caption, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            "${Texts.P} ${num(choice.per100.protein)} · ${Texts.F} ${num(choice.per100.fat)} · ${Texts.C} ${num(choice.per100.carbs)}",
+                            style = t.caption,
                         )
+                        source?.let { Text(it, style = t.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         if (choice.parts.isNotEmpty()) {
                             Text(Texts.dishOf(choice.parts), style = t.caption, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("choice-parts"))
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("${if (choice.estimated) "~" else ""}${formatInt(choice.per100.kcal)}", style = t.mono.copy(color = c.recorded))
+                        Text("${if (choice.estimated) "~" else ""}${formatInt(choice.per100.kcal)}", style = t.mono.copy(color = c.recorded, fontWeight = FontWeight.SemiBold))
                         Text("${Texts.KCAL}/100 ${Texts.GRAMS}", style = t.caption)
                     }
+                    ForwardIcon(c.secondary)
                 }
             }
-            Hairline()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextAction(Texts.PROPOSAL_OWN, { actions.onProposalCustom(p.noteId) }, Modifier.testTag("proposal-own"))
-                Spacer(Modifier.weight(1f))
-                TextAction(if (p.busy) "…" else Texts.PROPOSAL_SKIP, { actions.onProposalSkip(p.noteId) }, Modifier.testTag("proposal-skip"), color = c.secondary)
+            ChatActions {
+                ChatAction(Texts.PROPOSAL_SKIP, { actions.onProposalSkip(p.noteId) }, "proposal-skip", enabled = !p.busy)
+                ChatAction(Texts.PROPOSAL_OWN, { actions.onProposalCustom(p.noteId) }, "proposal-own", enabled = !p.busy)
             }
         } else {
             UnderlineField(custom.name, { actions.onProposalDraft(custom.copy(name = it)) }, Modifier.testTag("own-name"),
@@ -479,12 +511,9 @@ private fun ProposalCard(p: ProposalUi, actions: MainActions, modifier: Modifier
                 OwnNumber(Texts.C, custom.carbs, "own-carbs", Modifier.weight(1f)) { actions.onProposalDraft(custom.copy(carbs = it)) }
             }
             Text(Texts.FOODS_PER100, style = t.caption, modifier = Modifier.padding(top = 4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextAction(Texts.CANCEL, actions::onProposalBack, Modifier.testTag("own-back"), color = c.secondary)
-                TextAction(
-                    if (p.busy) "…" else Texts.PROPOSAL_SAVE, actions::onProposalSave, Modifier.testTag("own-save"),
-                    color = if (custom.canSave) c.foreground else c.tertiary,
-                )
+            ChatActions {
+                ChatAction(Texts.CANCEL, actions::onProposalBack, "own-back", enabled = !p.busy)
+                ChatAction(Texts.PROPOSAL_SAVE, actions::onProposalSave, "own-save", primary = true, enabled = custom.canSave && !p.busy)
             }
         }
     }
@@ -498,12 +527,11 @@ private fun ProposalCard(p: ProposalUi, actions: MainActions, modifier: Modifier
 private fun BaseChangeCard(b: BaseChangeUi, actions: MainActions, modifier: Modifier) {
     AppBubble(modifier.testTag("base-change"), wide = true) {
         val lines = b.question.lines()
-        Text(lines.first(), style = AppTheme.type.body)
+        Text(lines.first(), style = AppTheme.type.body.copy(fontWeight = FontWeight.SemiBold))
         lines.drop(1).forEach { Text(it, style = AppTheme.type.caption) }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextAction(Texts.BASE_CHANGE_NO, { actions.onBaseChange(b.noteId, false) }, Modifier.testTag("base-change-no"), color = AppTheme.colors.secondary)
-            Spacer(Modifier.weight(1f))
-            TextAction(if (b.busy) "…" else Texts.BASE_CHANGE_YES, { actions.onBaseChange(b.noteId, true) }, Modifier.testTag("base-change-yes"))
+        ChatActions {
+            ChatAction(Texts.BASE_CHANGE_NO, { actions.onBaseChange(b.noteId, false) }, "base-change-no", enabled = !b.busy)
+            ChatAction(Texts.BASE_CHANGE_YES, { actions.onBaseChange(b.noteId, true) }, "base-change-yes", primary = true, enabled = !b.busy)
         }
     }
 }
@@ -511,11 +539,12 @@ private fun BaseChangeCard(b: BaseChangeUi, actions: MainActions, modifier: Modi
 /** The app's open question, in the chat: the next message is its answer, or "пропустить" closes it. */
 @Composable
 private fun QuestionCard(text: String, actions: MainActions, modifier: Modifier) {
-    Column(modifier.testTag("question-open")) {
-        FeedNote(text, NoteTone.Question, Modifier.testTag("question"))
-        Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(Texts.QUESTION_HINT, style = AppTheme.type.caption, modifier = Modifier.weight(1f))
-            TextAction(Texts.SKIP, actions::onQuestionSkip, Modifier.testTag("question-skip"), color = AppTheme.colors.secondary)
+    AppBubble(modifier.testTag("question-open"), wide = true) {
+        Text(Texts.CLARIFICATION, style = AppTheme.type.caption.copy(color = AppTheme.colors.recorded, fontWeight = FontWeight.SemiBold))
+        Text(text, style = AppTheme.type.body, modifier = Modifier.padding(top = 4.dp).testTag("question"))
+        Text(Texts.QUESTION_HINT, style = AppTheme.type.secondary, modifier = Modifier.padding(top = 8.dp))
+        ChatActions {
+            ChatAction(Texts.SKIP, actions::onQuestionSkip, "question-skip")
         }
     }
 }
@@ -539,24 +568,52 @@ private fun UndoBar(u: UndoUi, actions: MainActions) {
 @Composable
 private fun ConfirmPanel(c: ConfirmUi, actions: MainActions) {
     val t = AppTheme.type
-    Column(Modifier.fillMaxWidth().background(AppTheme.colors.background).testTag("confirm")) {
-        Hairline()
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(Texts.CONFIRM_QUESTION, style = t.body)
-                val known = c.entries.mapNotNull { it.kcal }
-                val approximate = c.entries.any { it.status == EntryStatus.Uncertain || it.kcal == null }
+    val colors = AppTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    val known = c.entries.mapNotNull { it.kcal }
+    val approximate = c.entries.any { it.status == EntryStatus.Uncertain || it.kcal == null }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(shape)
+            .background(colors.summary).border(1.dp, colors.border, shape).testTag("confirm")
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Texts.CONFIRM_QUESTION, style = t.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            if (known.isNotEmpty()) {
                 Text(
-                    listOfNotNull(
-                        c.entries.joinToString(", ") { it.name },
-                        known.takeIf { it.isNotEmpty() }?.let { "${if (approximate) "~" else ""}${formatInt(it.sum())} ${Texts.KCAL}" },
-                    ).joinToString(" · "),
-                    style = t.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("confirm-what"),
+                    "${if (approximate) "~" else ""}${formatInt(known.sum())} ${Texts.KCAL}",
+                    style = t.mono.copy(color = colors.recorded),
                 )
             }
-            TextAction(Texts.CONFIRM_DROP, { actions.onConfirm(false) }, Modifier.testTag("confirm-drop"), color = AppTheme.colors.secondary)
-            TextAction(if (c.busy) "…" else Texts.CONFIRM_RECORD, { actions.onConfirm(true) }, Modifier.testTag("confirm-record"))
         }
+        Text(
+            c.entries.joinToString(", ") { it.name }, style = t.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp).testTag("confirm-what"),
+        )
+        ChatActions {
+            ChatAction(Texts.CONFIRM_DROP, { actions.onConfirm(false) }, "confirm-drop", enabled = !c.busy)
+            ChatAction(Texts.CONFIRM_RECORD, { actions.onConfirm(true) }, "confirm-record", primary = true, enabled = !c.busy)
+        }
+    }
+}
+
+@Composable
+private fun ChatActions(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+        itemVerticalAlignment = Alignment.CenterVertically, content = content,
+    )
+}
+
+@Composable
+private fun ChatAction(text: String, onClick: () -> Unit, tag: String, primary: Boolean = false, enabled: Boolean = true) {
+    val label: @Composable () -> Unit = {
+        Text(text, style = AppTheme.type.secondary.copy(color = Color.Unspecified, fontWeight = FontWeight.SemiBold))
+    }
+    if (primary) {
+        Button(onClick, modifier = Modifier.testTag(tag), enabled = enabled) { label() }
+    } else {
+        TextButton(onClick, modifier = Modifier.testTag(tag), enabled = enabled) { label() }
     }
 }
 

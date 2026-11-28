@@ -15,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.Texts
@@ -54,7 +53,8 @@ class LocalModeScreensTest {
         state: SettingsUiState,
         onLogout: () -> Unit = {},
         onOpenAbout: () -> Unit = {},
-        onOpenHistory: () -> Unit = {},
+        onOpenAgent: () -> Unit = {},
+        onOpenJournal: () -> Unit = {},
         onOpenMe: () -> Unit = {},
         onOpenWatch: () -> Unit = {},
         onToggleLanguage: () -> Unit = {},
@@ -62,7 +62,8 @@ class LocalModeScreensTest {
         AppTheme(darkTheme = false) {
             SettingsScreen(
                 state, onBack = {}, onLogout = onLogout,
-                onOpenAbout = onOpenAbout, onOpenHistory = onOpenHistory, onOpenMe = onOpenMe, onOpenWatch = onOpenWatch, onToggleLanguage = onToggleLanguage,
+                onOpenAbout = onOpenAbout, onOpenAgent = onOpenAgent, onOpenJournal = onOpenJournal,
+                onOpenMe = onOpenMe, onOpenWatch = onOpenWatch, onToggleLanguage = onToggleLanguage,
             )
         }
     }
@@ -102,26 +103,6 @@ class LocalModeScreensTest {
         settings(SettingsUiState(savedGoal = 1900, local = true))
         compose.onNodeWithTag("logout").assertDoesNotExist()
         compose.onNodeWithText(Texts.ERASE).assertDoesNotExist()
-        compose.onNodeWithText(Texts.LOCAL_MODE).assertDoesNotExist()
-    }
-
-    @Test fun `the agent is not in the settings, it is on the about page`() {
-        settings(SettingsUiState(savedGoal = 1900, local = true, hasKey = true))
-        compose.onNodeWithTag("agent").assertDoesNotExist()
-        compose.onNodeWithTag("key").assertDoesNotExist()
-        compose.onNodeWithTag("agent-web").assertDoesNotExist()
-        compose.onNodeWithText(Texts.AGENT_PROVIDER_DEEPSEEK).assertDoesNotExist()
-    }
-
-    @Test fun `what a person comes for is on top, the language and about are at the bottom`() {
-        settings(SettingsUiState(savedGoal = 1900, local = true))
-        val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
-        val topEnd = compose.onNodeWithTag("settings-top").fetchSemanticsNode().boundsInRoot.bottom
-        compose.onNodeWithTag("goal").assertDoesNotExist() // the goal is not typed in anywhere: it is on the "about me" page
-        assertTrue("about me comes first", top("me-entry") < top("foods-entry"))
-        assertTrue("then the food base and the history", top("foods-entry") < top("history-entry") && top("history-entry") < topEnd)
-        assertTrue("the language is under all of it", top("language") >= topEnd)
-        assertTrue("about is the last", top("about-entry") > top("language"))
     }
 
     @Test fun `about me is the first row, with a server and without, and leads to its page`() {
@@ -139,33 +120,17 @@ class LocalModeScreensTest {
         compose.onNodeWithTag("me-entry").assertIsDisplayed()
     }
 
-    @Test fun `the history is a row that leads to its own page, no days are listed in settings`() {
-        var opened = 0
-        settings(
-            SettingsUiState(
-                savedGoal = 1900, local = true,
-                history = listOf(DaySummary(java.time.LocalDate.parse("2026-09-29"), Totals(1420.0, 90.0, 50.0, 140.0))),
-            ),
-            onOpenHistory = { opened++ },
-        )
-        compose.onNodeWithTag("history-entry").assertIsDisplayed().assertTextContains(Texts.HISTORY, substring = true)
+    @Test fun `settings have no history entry`() {
+        settings(SettingsUiState(savedGoal = 1900, local = true, history = listOf(day("2026-09-29", 1420.0))))
+        compose.onNodeWithText(Texts.HISTORY).assertDoesNotExist()
         compose.onNodeWithTag("day-2026-09-29").assertDoesNotExist()
-        compose.onNodeWithTag("history-entry").performClick()
-        assertEquals(1, opened)
     }
 
-    @Test fun `the language switches from the bottom group`() {
+    @Test fun `the language switches from the appearance group`() {
         var switched = 0
         settings(SettingsUiState(savedGoal = 1900, local = true), onToggleLanguage = { switched++ })
-        compose.onNodeWithTag("language").performClick()
+        compose.onNodeWithTag("language").performScrollTo().performClick()
         assertEquals(1, switched)
-    }
-
-    @Test fun `with a server the language is at the bottom too, above about`() {
-        settings(SettingsUiState(email = "me@example.com", savedGoal = 1900))
-        val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
-        assertTrue(top("history-entry") < top("language") && top("language") < top("about-entry"))
-        assertTrue("signing out is the last", top("logout") > top("about-entry"))
     }
 
     // ---------- the history page ----------
@@ -256,28 +221,21 @@ class LocalModeScreensTest {
     @Test fun `back leaves the history page`() {
         var back = 0
         history(emptyList(), onBack = { back++ })
-        compose.onNodeWithContentDescription(Texts.CD_BACK).performClick()
+        compose.onNodeWithContentDescription(Texts.CD_CLOSE).performClick()
         assertEquals(1, back)
-    }
-
-    @Test fun `the journal and the export are not rows of the settings, they are on the history page`() {
-        settings(SettingsUiState(savedGoal = 1900, local = true))
-        compose.onNodeWithTag("journal-entry").assertDoesNotExist()
-        compose.onNodeWithTag("export-entry").assertDoesNotExist()
-        compose.onNodeWithTag("about-entry").assertIsDisplayed()
     }
 
     @Test fun `with a server the settings have the language and about, and signing out`() {
         settings(SettingsUiState(email = "me@example.com", savedGoal = 1900))
-        compose.onNodeWithTag("language").assertIsDisplayed()
-        compose.onNodeWithTag("about-entry").assertIsDisplayed()
-        compose.onNodeWithTag("logout").assertIsDisplayed()
+        compose.onNodeWithTag("language").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("about-entry").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("logout").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `about leads to its page`() {
         var about = 0
         settings(SettingsUiState(savedGoal = 1900, local = true), onOpenAbout = { about++ })
-        compose.onNodeWithTag("about-entry").performClick()
+        compose.onNodeWithTag("about-entry").performScrollTo().performClick()
         assertEquals(1, about)
     }
 
@@ -292,12 +250,10 @@ class LocalModeScreensTest {
 
     private fun about(
         local: Boolean, onOpenUrl: (String) -> Unit = {}, onBack: () -> Unit = {}, eraseArmed: Boolean = false, onErase: () -> Unit = {},
-        onOpenJournal: () -> Unit = {},
     ) = compose.setContent {
         AppTheme(darkTheme = false) {
             AboutScreen(
                 local = local, version = "0.2.0", onBack = onBack, onOpenUrl = onOpenUrl, eraseArmed = eraseArmed, onErase = onErase,
-                onOpenJournal = onOpenJournal,
             )
         }
     }
@@ -305,51 +261,34 @@ class LocalModeScreensTest {
     @Test fun `without a server the about page says where the diary lives and what leaves the phone`() {
         about(local = true)
         compose.onNodeWithText("FatCodex").assertIsDisplayed()
-        compose.onNodeWithTag("about-version").assertTextContains("0.2.0", substring = true)
-        compose.onNodeWithText(Texts.LOCAL_MODE).assertIsDisplayed()
+        compose.onNodeWithTag("about-data").assertDoesNotExist()
+        compose.onNodeWithTag("about-privacy").performClick()
+        compose.onNodeWithTag("about-version").assertTextContains("Версия 0.2.0")
         compose.onNodeWithText(Texts.ABOUT_LOCAL_COPY).assertIsDisplayed()
         compose.onNodeWithText(Texts.ABOUT_LOCAL_SENT).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(Texts.ABOUT_SERVER_COPY).assertDoesNotExist()
     }
 
-    @Test fun `the agent is a row of the about page that leads to its own page, for the phone-only mode`() {
-        var opened = 0
-        compose.setContent {
-            AppTheme(darkTheme = false) {
-                AboutScreen(local = true, version = "0.2.0", onBack = {}, onOpenUrl = {}, onOpenAgent = { opened++ })
-            }
-        }
-        compose.onNodeWithTag("about-agent").performScrollTo().assertIsDisplayed().assertTextContains(Texts.AGENT, substring = true)
-        // nothing of the agent's insides here, they are on its page
-        compose.onNodeWithTag("key").assertDoesNotExist()
-        compose.onNodeWithTag("agent-web").assertDoesNotExist()
-        compose.onNodeWithTag("about-agent").performClick()
-        assertEquals(1, opened)
+    @Test fun `settings open the agent and journal in local mode`() {
+        var agent = 0
+        var journal = 0
+        settings(SettingsUiState(local = true), onOpenAgent = { agent++ }, onOpenJournal = { journal++ })
+        compose.onNodeWithTag("agent-entry").performScrollTo().assertTextContains(Texts.AGENT).performClick()
+        compose.onNodeWithTag("journal-entry").performScrollTo().assertTextContains(Texts.JOURNAL).performClick()
+        assertEquals(1, agent)
+        assertEquals(1, journal)
     }
 
-    @Test fun `with a server the about page has no agent row`() {
-        about(local = false)
-        compose.onNodeWithTag("about-agent").assertDoesNotExist()
-    }
-
-    @Test fun `the journal is on the about page, for the phone-only mode`() {
-        var opened = 0
-        about(local = true, onOpenJournal = { opened++ })
-        compose.onNodeWithTag("about-journal").performScrollTo().assertIsDisplayed().assertTextContains(Texts.JOURNAL, substring = true)
-        compose.onNodeWithText(Texts.ABOUT_JOURNAL_HINT).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("about-journal").performScrollTo().performClick()
-        assertEquals(1, opened)
-    }
-
-    @Test fun `with a server the about page has no journal`() {
-        about(local = false)
-        compose.onNodeWithTag("about-journal").assertDoesNotExist()
+    @Test fun `server mode settings omit local model controls`() {
+        settings(SettingsUiState())
+        compose.onNodeWithTag("agent-entry").assertDoesNotExist()
+        compose.onNodeWithTag("journal-entry").assertDoesNotExist()
     }
 
     @Test fun `with a server the about page does not claim the diary is only on the phone`() {
         about(local = false)
+        compose.onNodeWithTag("about-privacy").performClick()
         compose.onNodeWithText(Texts.ABOUT_SERVER_COPY).assertIsDisplayed()
-        compose.onNodeWithText(Texts.LOCAL_MODE).assertDoesNotExist()
         compose.onNodeWithText(Texts.ABOUT_LOCAL_COPY).assertDoesNotExist()
     }
 
@@ -446,11 +385,10 @@ class LocalModeScreensTest {
         assertEquals(1, back)
     }
 
-    @Test fun `erase is a red block at the bottom of the about page that says what it deletes`() {
+    @Test fun `erase is below the links and reveals details when armed`() {
         about(local = true)
         compose.onNodeWithTag("about-erase-block").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(Texts.ABOUT_DANGER).assertIsDisplayed()
-        compose.onNodeWithText(Texts.ABOUT_ERASE_DETAILS).assertIsDisplayed()
+        compose.onNodeWithText(Texts.ABOUT_ERASE_DETAILS).assertDoesNotExist()
         compose.onNodeWithTag("about-erase").assertIsDisplayed().assertTextContains(Texts.ERASE)
         compose.onNodeWithText(Texts.ERASE_CONFIRM).assertDoesNotExist()
         val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
@@ -478,6 +416,7 @@ class LocalModeScreensTest {
     @Test fun `the armed button asks again in words`() {
         about(local = true, eraseArmed = true)
         compose.onNodeWithTag("about-erase").performScrollTo().assertTextContains(Texts.ERASE_CONFIRM)
+        compose.onNodeWithText(Texts.ABOUT_ERASE_DETAILS).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun `with a server there is no erase on the about page, signing out stays in settings`() {
@@ -486,28 +425,27 @@ class LocalModeScreensTest {
         compose.onNodeWithTag("about-erase").assertDoesNotExist()
     }
 
-    @Test fun `the watch is a row under about me and leads to its page, with a server and without`() {
+    @Test fun `the devices row opens its page`() {
         var opened = 0
         settings(SettingsUiState(savedGoal = 1900, local = true), onOpenWatch = { opened++ })
         val top = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top }
         compose.onNodeWithTag("watch-entry").assertIsDisplayed().assertTextContains(Texts.WATCH, substring = true)
-        assertTrue("under about me, above the food base", top("me-entry") < top("watch-entry") && top("watch-entry") < top("foods-entry"))
+        assertTrue("after the food base", top("foods-entry") < top("watch-entry"))
         compose.onNodeWithTag("watch-entry").performClick()
         assertEquals(1, opened)
     }
 
     @Test fun `with a server the settings stay as they were`() {
         settings(SettingsUiState(email = "me@example.com", savedGoal = 1900))
-        compose.onNodeWithText("me@example.com").assertIsDisplayed()
-        compose.onNodeWithText(Texts.LOG_OUT).assertIsDisplayed()
+        compose.onNodeWithText("me@example.com").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(Texts.LOG_OUT).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("key").assertDoesNotExist()
-        compose.onNodeWithText(Texts.LOCAL_MODE).assertDoesNotExist()
     }
 
     // ---------- the camera without a key ----------
 
     @Test fun `the camera button explains that a key is needed instead of opening`() {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true, modelKey = false), TEST_CLOCK)
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true, modelKey = false), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 val state by vm.uiState.collectAsState()

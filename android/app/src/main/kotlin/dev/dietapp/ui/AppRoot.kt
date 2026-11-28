@@ -6,9 +6,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dietapp.coreui.AppTheme
 import dev.dietapp.coreui.AppAppearance
@@ -86,6 +91,7 @@ fun AppRoot(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun Diary(
     main: MainViewModel, settings: SettingsViewModel, foods: FoodsViewModel, journal: JournalViewModel, export: ExportViewModel,
     body: BodyViewModel, watch: WatchViewModel, fonts: FontViewModel, lock: LockViewModel,
@@ -100,7 +106,7 @@ private fun Diary(
     val foodsState by foods.state.collectAsStateWithLifecycle()
 
     // Back closes the innermost thing first: camera, an open editor, the food base, then settings.
-    BackHandler(enabled = state.cameraOpen || state.editing != null || state.screen != Screen.Main) {
+    BackHandler(enabled = state.cameraOpen || state.editing != null || (state.screen != Screen.Main && state.screen != Screen.History)) {
         when {
             state.cameraOpen -> main.onCloseCamera()
             state.editing != null -> main.onEditCommit()
@@ -109,7 +115,6 @@ private fun Diary(
             state.screen == Screen.Export -> main.onCloseExport()
             state.screen == Screen.Agent -> main.onCloseAgent()
             state.screen == Screen.About -> main.onCloseAbout()
-            state.screen == Screen.History -> main.onCloseHistory()
             state.screen == Screen.Me -> main.onCloseMe()
             state.screen == Screen.Watch -> main.onCloseWatch()
             else -> main.onCloseSettings()
@@ -117,20 +122,68 @@ private fun Diary(
     }
 
     when (state.screen) {
-        Screen.Main -> MainScreen(state, main, main.effects)
-        Screen.Settings -> SettingsScreen(
-            state = settingsState,
-            onBack = main::onCloseSettings,
-            onOpenFoods = main::onOpenFoods,
-            onOpenMe = main::onOpenMe,
-            onOpenWatch = main::onOpenWatch,
-            onOpenHistory = main::onOpenHistory,
-            onToggleLanguage = settings::onToggleLanguage,
-            appearance = appearance,
-            onAppearance = onAppearance,
-            onOpenAbout = main::onOpenAbout,
-            onLogout = { if (settings.onEraseTap()) main.onCloseSettings() },
-        )
+        Screen.Main, Screen.History -> {
+            MainScreen(state, main, main.effects)
+            if (state.screen == Screen.History) {
+                ModalBottomSheet(
+                    onDismissRequest = main::onCloseHistory,
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = AppTheme.colors.surface,
+                ) {
+                    HistoryScreen(
+                        days = settingsState.history,
+                        goal = settingsState.savedGoal,
+                        onBack = main::onCloseHistory,
+                        onPickDay = main::onSelectDay,
+                        modifier = Modifier.heightIn(max = 420.dp),
+                        onOpenExport = main::onOpenExport,
+                        today = state.today,
+                        selectedDay = state.day,
+                    )
+                }
+            }
+        }
+        Screen.Settings -> {
+            val context = LocalContext.current
+            val font by fonts.choice.collectAsStateWithLifecycle()
+            val fontFailed by fonts.failed.collectAsStateWithLifecycle()
+            val soundOn by sound.enabled.collectAsStateWithLifecycle()
+            val lockOn by lock.enabled.collectAsStateWithLifecycle()
+            val lockSupport = Biometrics.support(context)
+            val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(fonts::onFile) }
+            SettingsScreen(
+                state = settingsState,
+                onBack = main::onCloseSettings,
+                onOpenFoods = main::onOpenFoods,
+                onOpenMe = main::onOpenMe,
+                onOpenWatch = main::onOpenWatch,
+                onToggleLanguage = settings::onToggleLanguage,
+                appearance = appearance,
+                onAppearance = onAppearance,
+                onOpenAgent = main::onOpenAgent,
+                onOpenJournal = main::onOpenJournal,
+                onOpenAbout = main::onOpenAbout,
+                font = font,
+                fontFailed = fontFailed,
+                onFont = fonts::onKind,
+                onPickFontFile = { pickFont.launch(arrayOf("*/*")) },
+                soundOn = soundOn,
+                onToggleSound = sound::onToggle,
+                lockOn = lockOn,
+                lockSupport = lockSupport,
+                onToggleLock = {
+                    val activity = context.fragmentActivity()
+                    when {
+                        activity == null -> Unit
+                        lockSupport != LockSupport.Ready -> if (lockOn) lock.setEnabled(false)
+                        else -> Biometrics.prompt(activity, if (lockOn) Texts.LOCK_TITLE_OFF else Texts.LOCK_TITLE_ON) { result ->
+                            if (result == PromptResult.Passed) lock.setEnabled(!lockOn)
+                        }
+                    }
+                },
+                onLogout = { if (settings.onEraseTap()) main.onCloseSettings() },
+            )
+        }
         Screen.Foods -> FoodsRoute(foods, onBack = main::onCloseFoods)
         Screen.Journal -> JournalRoute(journal, onBack = main::onCloseJournal)
         Screen.Export -> ExportRoute(export, onBack = main::onCloseExport)
@@ -139,19 +192,8 @@ private fun Diary(
             val bodyState by body.state.collectAsStateWithLifecycle()
             MeScreen(bodyState, body, onBack = main::onCloseMe)
         }
-        Screen.History -> HistoryScreen(
-            days = settingsState.history,
-            goal = settingsState.savedGoal,
-            onBack = main::onCloseHistory,
-            onPickDay = main::onSelectDay,
-            onOpenExport = main::onOpenExport,
-            today = state.today,
-        )
         Screen.About -> {
             val links = LocalUriHandler.current
-            val font by fonts.choice.collectAsStateWithLifecycle()
-            val fontFailed by fonts.failed.collectAsStateWithLifecycle()
-            val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(fonts::onFile) }
             val context = LocalContext.current
             val update by updates.state.collectAsStateWithLifecycle()
             val installUpdate = {
@@ -164,23 +206,11 @@ private fun Diary(
                 if (context.packageManager.canRequestPackageInstalls()) installUpdate()
                 else updates.onInstallProblem(UpdateProblem.Permission)
             }
-            val soundOn by sound.enabled.collectAsStateWithLifecycle()
-            val lockOn by lock.enabled.collectAsStateWithLifecycle()
-            val lockSupport = Biometrics.support(context)
             AboutScreen(
                 local = settingsState.local,
                 version = BuildConfig.VERSION_NAME,
                 onBack = main::onCloseAbout,
                 onOpenUrl = { runCatching { links.openUri(it) } },
-                onOpenAgent = main::onOpenAgent,
-                onOpenJournal = main::onOpenJournal,
-                font = font,
-                fontFailed = fontFailed,
-                onFont = fonts::onKind,
-                // font files have no reliable mime type, so every file is offered and the content decides
-                onPickFontFile = { pickFont.launch(arrayOf("*/*")) },
-                soundOn = soundOn,
-                onToggleSound = sound::onToggle,
                 update = update,
                 onCheckUpdates = updates::onCheck,
                 onDownloadUpdate = updates::onDownload,
@@ -189,20 +219,6 @@ private fun Diary(
                     if (context.packageManager.canRequestPackageInstalls()) installUpdate()
                     else runCatching { allowInstall.launch(UpdateInstaller.permissionIntent(context)) }
                         .onFailure { updates.onInstallProblem(UpdateProblem.Installer) }
-                },
-                lockOn = lockOn,
-                lockSupport = lockSupport,
-                // turning the lock on or off is asked of the person with the same prompt that opens it
-                onToggleLock = {
-                    val activity = context.fragmentActivity()
-                    when {
-                        activity == null -> Unit
-                        // the phone cannot check anyone any more: a lock that is on can only be turned off
-                        lockSupport != LockSupport.Ready -> if (lockOn) lock.setEnabled(false)
-                        else -> Biometrics.prompt(activity, if (lockOn) Texts.LOCK_TITLE_OFF else Texts.LOCK_TITLE_ON) { result ->
-                            if (result == PromptResult.Passed) lock.setEnabled(!lockOn)
-                        }
-                    }
                 },
                 eraseArmed = settingsState.eraseArmed,
                 // the first tap only arms the button: the page stays, so that the second tap can be made

@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.TODAY
@@ -27,6 +26,8 @@ import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
 import dev.dietapp.coreui.formatInt
 import dev.dietapp.entry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,11 +42,10 @@ class MainScreenTest {
     @get:Rule(order = 1) val compose = createComposeRule()
 
     private val diary = FakeDiary()
-    private val speech = FakeSpeech()
     private val goal = formatInt(1900)
 
     private fun show(): MainViewModel {
-        val vm = MainViewModel(diary, speech, FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(diary, FakeLocalSettings(), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 val state by vm.uiState.collectAsState()
@@ -73,8 +73,9 @@ class MainScreenTest {
         compose.onNodeWithTag("entry").assertTextContains("184", substring = true)
         compose.onNodeWithTag("summary").assertTextContains("184 / $goal ккал")
         compose.onNodeWithTag("summary").assertTextContains("Б 7 · Ж 1 · У 40") // its own line: a long figure cannot break it apart
-        // the input is empty again, so the send button has turned back into the microphone
-        compose.onNodeWithContentDescription("Микрофон").assertIsDisplayed()
+        compose.onNodeWithContentDescription(Texts.CD_SEND).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Микрофон").assertDoesNotExist()
+        compose.onNodeWithContentDescription(Texts.CD_CAMERA).assertIsDisplayed()
     }
 
     @Test fun `the summary opens on tap and shows what is left`() {
@@ -84,6 +85,14 @@ class MainScreenTest {
         compose.waitForIdle()
         compose.onNodeWithTag("summary").assertTextContains("Осталось", substring = true)
         compose.onNodeWithTag("summary").assertTextContains("480 ккал", substring = true)
+    }
+
+    @Test fun `the date opens history without opening the nutrition summary`() {
+        val vm = show()
+        compose.onNodeWithTag("history-date").performClick()
+        assertEquals(Screen.History, vm.uiState.value.screen)
+        compose.onNodeWithTag("summary").assertTextContains("0 / $goal ккал", substring = true)
+        assertFalse(vm.uiState.value.summaryExpanded)
     }
 
     @Test fun `a tap opens a food, a tap on its row folds it back and keeps the change`() {
@@ -315,10 +324,10 @@ class MainScreenTest {
 
     @Test fun `the date sits in the summary, folded and open`() {
         show()
-        compose.onNodeWithTag("summary").assertTextContains("30 сентября", substring = true)
+        compose.onNodeWithTag("history-date").assertTextContains("30 сентября", substring = true)
         compose.onNodeWithTag("summary").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("summary").assertTextContains("30 сентября", substring = true)
+        compose.onNodeWithTag("history-date").assertTextContains("30 сентября", substring = true)
         compose.onNodeWithText(Texts.BACK_TO_TODAY).assertDoesNotExist() // today: nowhere to go back to
     }
 
@@ -328,10 +337,10 @@ class MainScreenTest {
         val vm = show()
         vm.onSelectDay(yesterday)
         compose.waitForIdle()
-        compose.onNodeWithTag("summary").assertTextContains("28 сентября", substring = true)
+        compose.onNodeWithTag("history-date").assertTextContains("28 сентября", substring = true)
         compose.onNodeWithText(Texts.BACK_TO_TODAY).performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("summary").assertTextContains("30 сентября", substring = true)
+        compose.onNodeWithTag("history-date").assertTextContains("30 сентября", substring = true)
     }
 
     @Test fun `nothing from the watch is added to the goal, the line is calories over the goal`() {

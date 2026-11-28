@@ -39,9 +39,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-val NEEDS_KEY get() = t("Нужен ключ DeepSeek: добавь его в «О приложении → Агент».", "A DeepSeek key is needed: add it in About → Agent.")
+val NEEDS_KEY get() = t("Добавь ключ DeepSeek в «Настройки → Агент».", "Add a DeepSeek key in Settings → Agent.")
 val NO_FOOD_NOTE get() = t("Не нашёл в сообщении еды.", "Found no food in the message.")
-val JOURNAL_HINT get() = t("Подробности — в журнале (О приложении → Журнал).", "Details are in the journal (About → Journal).")
+val JOURNAL_HINT get() = t("Подробности в «Настройки → Журнал».", "See Settings → Journal for details.")
 
 /**
  * Why the agent could not read a message, in words for the person. The message stays in the chat, with "Повторить".
@@ -50,7 +50,7 @@ val JOURNAL_HINT get() = t("Подробности — в журнале (О п�
  */
 fun modelError(e: ModelFailure): AppError = when (e) {
     is ModelFailure.Auth -> AppError(
-        t("Ключ DeepSeek не подошёл (${e.detail}). Проверь его в «О приложении → Агент».", "The DeepSeek key was refused (${e.detail}). Check it in About → Agent."),
+        t("Ключ DeepSeek не подошёл (${e.detail}). Проверь его в «Настройки → Агент».", "The DeepSeek key was refused (${e.detail}). Check it in Settings → Agent."),
         "bad_key", retryable = false,
     )
     is ModelFailure.Unavailable -> AppError(

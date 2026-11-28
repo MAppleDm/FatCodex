@@ -15,7 +15,8 @@ import dev.dietapp.MainDispatcherRule
 import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
 import dev.dietapp.coreui.Inter
-import dev.dietapp.ui.about.AboutScreen
+import dev.dietapp.ui.settings.SettingsScreen
+import dev.dietapp.ui.settings.SettingsUiState
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,27 +97,28 @@ class FontTest {
         assertSame(Inter, next.family(FontChoice(FontKind.File, "inter_regular")))
     }
 
-    // ---------- the about page ----------
+    // ---------- the settings page ----------
 
-    private fun about(
+    private fun settings(
         font: FontChoice = FontChoice(), failed: Boolean = false, onFont: (FontKind) -> Unit = {}, onPick: () -> Unit = {},
     ) = compose.setContent {
         AppTheme(darkTheme = false) {
-            AboutScreen(
-                local = true, version = "0.2.0", onBack = {}, onOpenUrl = {},
+            SettingsScreen(
+                SettingsUiState(local = true), onBack = {}, onLogout = {},
                 font = font, fontFailed = failed, onFont = onFont, onPickFontFile = onPick,
             )
         }
     }
 
-    @Test fun `the about page offers Inter, the system font and a file, and marks the one in use`() {
+    @Test fun `font settings show the current font and let you choose another`() {
         val chosen = mutableListOf<FontKind>()
         var picked = 0
-        about(FontChoice(FontKind.System), onFont = { chosen += it }, onPick = { picked++ })
+        settings(FontChoice(FontKind.System), onFont = { chosen += it }, onPick = { picked++ })
 
+        compose.onNodeWithTag("font-entry").performScrollTo().assertTextContains(Texts.FONT_SYSTEM).performClick()
         compose.onNodeWithTag("font-inter").performScrollTo().assertIsDisplayed().assertTextContains(Texts.FONT_INTER, substring = true)
-        compose.onNodeWithTag("font-system").assertTextContains("●", substring = true)
         compose.onNodeWithTag("font-inter").performClick()
+        compose.onNodeWithTag("font-entry").performScrollTo().performClick()
         compose.onNodeWithTag("font-pick").performScrollTo().performClick()
         assertEquals(listOf(FontKind.Inter), chosen)
         assertEquals(1, picked)
@@ -125,18 +127,13 @@ class FontTest {
 
     @Test fun `a font picked earlier is a row of its own, and a font that could not be read is said`() {
         val chosen = mutableListOf<FontKind>()
-        about(FontChoice(FontKind.File, "VerdanaPro-Regular"), failed = true, onFont = { chosen += it })
+        settings(FontChoice(FontKind.File, "VerdanaPro-Regular"), failed = true, onFont = { chosen += it })
 
+        compose.onNodeWithTag("font-entry").performScrollTo().assertTextContains("VerdanaPro-Regular").performClick()
         compose.onNodeWithTag("font-file").performScrollTo().assertTextContains("VerdanaPro-Regular", substring = true)
-        compose.onNodeWithTag("font-file").assertTextContains("●", substring = true)
         compose.onNodeWithTag("font-failed").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("font-system").performScrollTo().performClick()
         assertEquals(listOf(FontKind.System), chosen)
     }
 
-    @Test fun `the hint names Verdana Pro and says the file stays on the phone`() {
-        about()
-        compose.onNodeWithText(Texts.FONT_HINT).performScrollTo().assertIsDisplayed()
-        assertTrue(Texts.FONT_HINT.contains("Verdana Pro"))
-    }
 }

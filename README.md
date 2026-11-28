@@ -8,7 +8,7 @@
 
 A food diary in a single text box.
 
-Write what you ate, say it out loud, or take a photo of your plate. FatCodex works out what it was and how much, counts calories, protein, fat and carbs, and keeps your diary. No forms, no scrolling through product lists.
+Write what you ate or take a photo of your plate. FatCodex works out what it was and how much, counts calories, protein, fat and carbs, and keeps your diary. No forms, no scrolling through product lists.
 
 ## How it feels
 
@@ -22,7 +22,7 @@ Write what you ate, say it out loud, or take a photo of your plate. FatCodex wor
 
 ## Themes
 
-Choose **Paper**, **Coal**, **Matcha**, or **Follow system** in Settings → Theme. The choice applies immediately and is remembered.
+Choose **Paper**, **Coal**, **Matcha**, or **Follow system** in Settings → Appearance → Theme. The choice applies immediately and is remembered.
 
 | Paper | Coal | Matcha |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Your daily goal is worked out, not typed: your answers give what a day costs you
 
 No account and no server are needed: the diary lives on your phone. The app needs internet and DeepSeek with your own key to read what you write or photograph, and only that is sent there.
 
-The app records; it does not write reports. To analyse your history, export it (Settings → History → export) as Markdown, JSON or CSV and give the file to any model or spreadsheet you like.
+To analyse your history, tap the diary date and select **Export**. You can save Markdown, JSON, or CSV for a model or spreadsheet.
 
 ## Status
 

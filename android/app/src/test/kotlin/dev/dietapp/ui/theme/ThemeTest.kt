@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.MainDispatcherRule
@@ -67,12 +68,12 @@ class ThemeTest {
             }
         }
         for (appearance in listOf(AppAppearance.Matcha, AppAppearance.Coal, AppAppearance.Paper, AppAppearance.System)) {
-            compose.onNodeWithTag("theme-entry").performClick()
-            compose.onNodeWithTag("theme-${appearance.name.lowercase()}").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("theme-entry").performScrollTo().performClick()
+            compose.onNodeWithTag("theme-${appearance.name.lowercase()}").performScrollTo().assertIsDisplayed().performClick()
             compose.onNodeWithTag("theme-entry").assertTextContains(Texts.themeName(appearance), substring = true)
             assertEquals(appearance, ThemeStore(context).choice.value)
-            compose.onNodeWithTag("theme-entry").performClick()
-            compose.onNodeWithTag("theme-${appearance.name.lowercase()}").assertIsSelected()
+            compose.onNodeWithTag("theme-entry").performScrollTo().performClick()
+            compose.onNodeWithTag("theme-${appearance.name.lowercase()}").performScrollTo().assertIsSelected()
             compose.onNodeWithTag("theme-close").performClick()
             assertEquals(appearance, store.choice.value)
         }

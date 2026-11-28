@@ -3,7 +3,6 @@ package dev.dietapp.ui.main
 import app.cash.turbine.test
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.TODAY
@@ -42,11 +41,10 @@ class MainViewModelTest {
     @get:Rule val mainRule = MainDispatcherRule()
 
     private val diary = FakeDiary()
-    private val speech = FakeSpeech()
     private val localSettings = FakeLocalSettings()
 
     private fun TestScope.viewModel(clock: Clock = TEST_CLOCK): Pair<MainViewModel, StateFlow<MainUiState>> {
-        val vm = MainViewModel(diary, speech, localSettings, clock)
+        val vm = MainViewModel(diary, localSettings, clock)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} } // uiState is WhileSubscribed: keep it alive
         return vm to vm.uiState
     }
@@ -506,13 +504,13 @@ class MainViewModelTest {
 
     @Test fun `what is being typed comes back after the system closed the app, and a sent message does not`() = runTest {
         val handle = androidx.lifecycle.SavedStateHandle()
-        val first = MainViewModel(diary, speech, localSettings, TEST_CLOCK, handle)
+        val first = MainViewModel(diary, localSettings, TEST_CLOCK, handle)
         first.onDraftChange("кофе 200 мл")
         // the process is gone; the system gives the new screen the state it kept
-        val again = MainViewModel(diary, speech, localSettings, TEST_CLOCK, handle)
+        val again = MainViewModel(diary, localSettings, TEST_CLOCK, handle)
         assertEquals("кофе 200 мл", again.uiState.value.draft)
         again.onSend()
-        assertEquals("", MainViewModel(diary, speech, localSettings, TEST_CLOCK, handle).uiState.value.draft)
+        assertEquals("", MainViewModel(diary, localSettings, TEST_CLOCK, handle).uiState.value.draft)
     }
 
     @Test fun `sending a message while a food is open saves the change and folds it, so the feed follows the new message`() = runTest {
@@ -675,68 +673,14 @@ class MainViewModelTest {
         }
     }
 
-    // ---------- voice ----------
-
-    @Test fun `dictation fills the input live and marks the message as voice`() = runTest {
-        val (vm, state) = viewModel()
-        vm.onDraftChange("сегодня")
-        vm.onVoiceListening()
-        assertEquals(VoicePhase.Listening, state.value.voice)
-        vm.onVoiceText("две вареные", final = false)
-        assertEquals("сегодня две вареные", state.value.draft)
-        vm.onVoiceText("две вареные яйца", final = true)
-        assertEquals("сегодня две вареные яйца", state.value.draft)
-        assertEquals(VoicePhase.Idle, state.value.voice)
-
-        vm.onSend()
-        assertEquals(MessageSource.Voice, diary.sent.single().source)
-    }
-
-    @Test fun `editing the dictated text by hand keeps it voice, clearing it does not`() = runTest {
-        val (vm, _) = viewModel()
-        vm.onVoiceText("гречка", final = true)
-        vm.onDraftChange("")
-        vm.onDraftChange("овсянка")
-        vm.onSend()
-        assertEquals(MessageSource.Text, diary.sent.single().source)
-    }
-
-    @Test fun `recorded audio is transcribed by the server and lands in the input`() = runTest {
-        val (vm, state) = viewModel()
-        vm.onVoiceRecording()
-        assertEquals(VoicePhase.Recording, state.value.voice)
-        vm.onVoiceRecorded(ByteArray(10), "audio/mp4", "voice.m4a")
-        assertEquals("две вареные яйца", state.value.draft)
-        assertEquals(VoicePhase.Idle, state.value.voice)
-        assertEquals(10, speech.calls.single().first)
-        assertEquals("audio/mp4", speech.calls.single().second)
-    }
-
-    @Test fun `a failed transcription says why and leaves the input alone`() = runTest {
-        speech.result = Result.failure(AppError("Распознавание речи ещё не готово."))
-        val (vm, state) = viewModel()
-        vm.onDraftChange("уже набрано")
-        vm.onVoiceRecorded(ByteArray(10), "audio/mp4", "voice.m4a")
-        assertEquals("Распознавание речи ещё не готово.", state.value.notice)
-        assertEquals("уже набрано", state.value.draft)
-        assertEquals(VoicePhase.Idle, state.value.voice)
-    }
-
-    @Test fun `an empty transcription is reported as not heard`() = runTest {
-        speech.result = Result.success("   ")
-        val (vm, state) = viewModel()
-        vm.onVoiceRecorded(ByteArray(10), "audio/mp4", "voice.m4a")
-        assertEquals(Texts.VOICE_NO_MATCH, state.value.notice)
-    }
-
     @Test fun `a notice disappears by itself, and typing dismisses it at once`() = runTest {
         val (vm, state) = viewModel()
-        vm.onVoiceProblem(Texts.VOICE_AUDIO)
-        assertEquals(Texts.VOICE_AUDIO, state.value.notice)
+        vm.onCameraDenied()
+        assertEquals(Texts.CAMERA_DENIED, state.value.notice)
         advanceTimeBy(4_001)
         assertNull(state.value.notice)
 
-        vm.onVoiceProblem(Texts.VOICE_AUDIO)
+        vm.onCameraDenied()
         vm.onDraftChange("а")
         assertNull(state.value.notice)
     }

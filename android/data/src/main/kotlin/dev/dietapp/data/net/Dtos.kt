@@ -97,9 +97,6 @@ data class SyncDto(
     val weights: List<WeightDto> = emptyList(),
 )
 
-@Serializable
-data class SttDto(val text: String, val language: String = "", @SerialName("duration_s") val durationS: Double = 0.0)
-
 @Serializable data class ErrorBody(val code: String, val message: String)
 
 @Serializable data class ErrorEnvelope(val error: ErrorBody)

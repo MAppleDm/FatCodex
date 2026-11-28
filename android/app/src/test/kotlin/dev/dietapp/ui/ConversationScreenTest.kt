@@ -18,7 +18,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeFoods
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.TODAY
@@ -50,7 +49,7 @@ class ConversationScreenTest {
         diary.messages.value = listOf(Message("m1", TODAY, "казеиновый протеин 30 грамм с водой", false, at))
         diary.entries.value = listOf(entry("e1", name = "казеиновый протеин", grams = 30.0, kcal = 108.0, at = "2026-09-30T05:00:00Z").copy(mealId = "m1"))
         diary.notes.value = listOf(Note(1, TODAY, NoteKind.Info, "Добавил в базу: казеиновый протеин", null, at.plusSeconds(4), "m1"))
-        val vm = MainViewModel(diary, FakeSpeech(), FakeLocalSettings(local = true, modelKey = true), TEST_CLOCK)
+        val vm = MainViewModel(diary, FakeLocalSettings(local = true, modelKey = true), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 val state by vm.uiState.collectAsState()
@@ -101,7 +100,7 @@ class ConversationScreenTest {
         )
         diary.notes.value = listOf(Note(7, TODAY, NoteKind.Proposal, "Нашёл сосиски Ремит. Занести в базу?", null,
             Instant.parse("2026-09-30T05:00:00Z"), choices = choices))
-        val vm = MainViewModel(diary, FakeSpeech(), FakeLocalSettings(local = true, modelKey = true), TEST_CLOCK)
+        val vm = MainViewModel(diary, FakeLocalSettings(local = true, modelKey = true), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 val state by vm.uiState.collectAsState()

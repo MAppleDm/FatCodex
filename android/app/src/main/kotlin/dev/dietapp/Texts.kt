@@ -22,7 +22,6 @@ object Texts {
         dev.dietapp.coreui.AppAppearance.Matcha -> t("Фирменная · фисташка и сливки", "Signature · pistachio and cream")
     }
     val UPDATES get() = t("Обновления", "Updates")
-    val UPDATE_HINT get() = t("Новые версии из GitHub. Проверка и скачивание — по нажатию.", "New versions from GitHub. Check and download when you choose.")
     val UPDATE_CHECK get() = t("Проверить обновления", "Check for updates")
     val UPDATE_CHECKING get() = t("Проверяю GitHub…", "Checking GitHub…")
     val UPDATE_CURRENT get() = t("Установлена актуальная версия.", "You're up to date.")
@@ -52,8 +51,8 @@ object Texts {
     }
 
     val INPUT_PLACEHOLDER get() = t("Что съел?", "What did you eat?")
-    val EMPTY_HINT get() = t("Например: «овсянка 60 г, банан», «вес 82.4» или «как обычно».",
-        "For example: “oatmeal 60 g, a banana”, “weight 82.4” or “the usual”.")
+    val NO_DAY_ENTRIES get() = t("Записей за день нет", "No entries for this day")
+    val EMPTY_HINT get() = t("Например, «овсянка 60 г, банан».", "Try “oatmeal 60 g, a banana”.")
 
     // feed
     val WEIGHT_LABEL get() = t("вес", "weight")
@@ -93,12 +92,7 @@ object Texts {
     val KG get() = t("кг", "kg")
     val GRAMS get() = t("г", "g")
 
-    // voice / camera
-    val VOICE_NO_MATCH get() = t("Не расслышал. Попробуй ещё раз.", "Didn't catch that. Try again.")
-    val VOICE_NO_NETWORK get() = t("Для распознавания речи нужна сеть.", "Speech recognition needs a network.")
-    val VOICE_AUDIO get() = t("Микрофон сейчас недоступен.", "The microphone is not available right now.")
-    val VOICE_DENIED get() = t("Нужен доступ к микрофону.", "Microphone access is needed.")
-    val VOICE_RECORDING_HINT get() = t("Идёт запись. Нажми микрофон, чтобы закончить.", "Recording. Tap the microphone to stop.")
+    // camera
     val CAMERA_DENIED get() = t("Нужен доступ к камере.", "Camera access is needed.")
     val CAMERA_FAILED get() = t("Не удалось сделать снимок.", "Could not take the picture.")
     val GALLERY get() = t("галерея", "gallery")
@@ -216,33 +210,15 @@ object Texts {
 
     // about
     val ABOUT get() = t("О приложении", "About")
-    val SOUND_SECTION get() = t("Звук", "Sound")
-    val SOUND get() = t("Звук записи", "Sound on recording")
-    val SOUND_ON get() = t("включён", "on")
-    val SOUND_OFF get() = t("выключен", "off")
-    val SOUND_HINT get() = t(
-        "Короткий глухой стук, когда еда записана в дневник окончательно, а не когда агент только спросил или ждёт «записать». " +
-            "Громкость как у уведомлений: молчит в беззвучном режиме и в «Не беспокоить».",
-        "A short, dull knock when a food is in the diary for good, not when the agent has only asked or waits for \"record\". " +
-            "It follows the notification volume: silent in silent mode and Do Not Disturb.",
-    )
-    val LOCK_SECTION get() = t("Защита", "Protection")
-    val LOCK get() = t("Блокировка", "Lock")
-    val LOCK_ON get() = t("включена", "on")
-    val LOCK_OFF get() = t("выключена", "off")
-    val LOCK_HINT get() = t(
-        "Приложение открывается по отпечатку, лицу или PIN телефона: при каждом запуске и после минуты в фоне. Содержимое прячется " +
-            "в списке недавних. Проверку делает система, приложение не видит ни отпечаток, ни PIN.",
-        "The app opens with the phone's fingerprint, face or PIN: on every start and after a minute in the background. Its contents " +
-            "are hidden in the recent apps. The system does the check; the app never sees a fingerprint or a PIN.",
-    )
+    val SOUND get() = t("Звук при добавлении записи", "Play sound when an entry is saved")
+    val LOCK get() = t("Блокировка приложения", "App lock")
     val LOCK_NOT_SET get() = t(
-        "На телефоне не настроена блокировка экрана. Добавь отпечаток, лицо или PIN в настройках телефона, и она заработает здесь.",
-        "This phone has no screen lock set. Add a fingerprint, face or PIN in the phone's settings and it will work here.",
+        "Сначала настрой блокировку экрана в Android.",
+        "Set up a screen lock in Android first.",
     )
     val LOCK_BROKEN get() = t(
-        "Блокировка экрана телефона снята, поэтому приложение открывается без проверки. Нажми, чтобы выключить блокировку здесь.",
-        "The phone's screen lock was removed, so the app opens without a check. Tap to turn the lock off here.",
+        "Блокировка экрана Android отключена.",
+        "Android screen lock is off.",
     )
     val LOCK_UNAVAILABLE get() = t("Этот телефон не умеет проверять отпечаток или PIN.", "This phone cannot check a fingerprint or a PIN.")
     val LOCKED get() = t("Закрыто", "Locked")
@@ -254,59 +230,49 @@ object Texts {
     val FONT_INTER get() = "Inter"
     val FONT_SYSTEM get() = t("Системный", "System")
     val FONT_PICK get() = t("Выбрать файл…", "Choose a file…")
-    val FONT_HINT get() = t(
-        "Свой шрифт берётся из файла .ttf или .otf на телефоне, например Verdana Pro. Платные шрифты в приложение не вложены: " +
-            "файл копируется в память приложения и никуда не отправляется.",
-        "Your own font comes from a .ttf or .otf file on the phone, Verdana Pro for example. Licensed fonts are not bundled: " +
-            "the file is copied into the app's own storage and never leaves the phone.",
-    )
     val FONT_FAILED get() = t("Не удалось прочитать шрифт из этого файла.", "That file could not be read as a font.")
-    val ABOUT_TAGLINE get() = t(
-        "Дневник питания в одном поле ввода. Личный проект, бесплатный и некоммерческий.",
-        "A food diary in a single text box. A personal project, free and non-commercial.",
-    )
+    val ABOUT_TAGLINE get() = t("Дневник питания", "Food diary")
     val ABOUT_VERSION get() = t("Версия", "Version")
-    val ABOUT_DATA get() = t("Данные", "Your data")
+    val ABOUT_DATA get() = t("Данные дневника", "Diary data")
+    val ABOUT_ON_DEVICE get() = t("На устройстве", "On device")
+    val ABOUT_ON_SERVER get() = t("На сервере", "On server")
     val ABOUT_LOCAL_COPY get() = t(
-        "Это единственная копия дневника. Если стереть всё, вернуть её нельзя. Дневник входит в автобэкап Android, если он включён на телефоне.",
-        "This is the only copy of the diary. If you erase everything it cannot be brought back. The diary is part of Android's auto-backup, if that is on for the phone.",
+        "Дневник хранится на устройстве и входит в резервную копию Android, если она включена.",
+        "Your diary is stored on this device and included in Android backups when enabled.",
     )
     val ABOUT_SERVER_COPY get() = t(
-        "Дневник синхронизируется с твоим сервером, на телефоне лежит его копия.",
-        "The diary is synchronised with your server; the phone holds a copy.",
+        "Дневник синхронизируется с твоим сервером. На устройстве есть копия.",
+        "Your diary syncs with your server. A copy is kept on this device.",
     )
     val ABOUT_LOCAL_SENT get() = t(
-        "В DeepSeek уходит только то, что ты пишешь или фотографируешь, в DuckDuckGo только название продукта при поиске. Ключ DeepSeek лежит на телефоне в зашифрованном виде и в резервные копии не попадает.",
-        "Only what you write or photograph goes to DeepSeek, and only a food's name goes to DuckDuckGo when searching. The DeepSeek key is kept on the phone, encrypted, and is not part of backups.",
+        "DeepSeek получает сообщения и фото. DuckDuckGo получает названия продуктов при поиске. Ключ DeepSeek зашифрован и исключён из резервных копий.",
+        "DeepSeek receives messages and photos. DuckDuckGo receives food names during searches. The DeepSeek key is encrypted and excluded from backups.",
     )
     val ABOUT_SERVER_SENT get() = t(
         "Сообщения разбирает твой сервер, ключа DeepSeek на телефоне нет.",
         "Your server reads the messages; there is no DeepSeek key on the phone.",
     )
-    val ABOUT_DANGER get() = t("Опасная зона", "Danger zone")
     val ABOUT_ERASE_DETAILS get() = t(
-        "Удалит с этого телефона дневник, базу продуктов, вес и ключ DeepSeek. Вернуть их нельзя. Чтобы не стереть случайно, нажать нужно дважды.",
-        "Deletes the diary, the food base, the weights and the DeepSeek key from this phone. They cannot be brought back. To keep it from happening by accident, you have to tap twice.",
+        "Дневник, база продуктов, вес и ключ DeepSeek будут удалены с устройства без возможности восстановления.",
+        "The diary, food database, weight records, and DeepSeek key will be permanently erased from this device.",
     )
-    val ABOUT_MODEL get() = t("Модель", "The model")
-    val ABOUT_JOURNAL_HINT get() = t(
-        "Что приложение отправило модели, что она ответила и почему что-то не получилось. Журнал можно сохранить или отправить.",
-        "What the app sent to the model, what it answered and why something did not work. The journal can be saved or sent.",
-    )
-    val ABOUT_LINKS get() = t("Ссылки", "Links")
+    val ABOUT_MODEL get() = t("Модель", "AI model")
     val ABOUT_GITHUB get() = "GitHub"
     val ABOUT_LICENSE get() = t("Лицензия", "License")
     val ABOUT_LICENSE_NAME get() = "MIT"
 
     // settings
     val SETTINGS get() = t("Настройки", "Settings")
+    val SETTINGS_DIARY get() = t("Дневник", "Diary")
+    val SETTINGS_APPEARANCE get() = t("Оформление", "Appearance")
+    val SETTINGS_DEVICE get() = t("Звук и защита", "Sound and security")
+    val SETTINGS_ACCOUNT get() = t("Аккаунт", "Account")
     val SAVE get() = t("сохранить", "save")
     val HISTORY get() = t("История", "History")
     val LOG_OUT get() = t("выйти", "sign out")
     val NO_HISTORY get() = t("Пока пусто.", "Nothing yet.")
     val HISTORY_NOTHING get() = t("нет записей", "nothing recorded")
     val SAVED get() = t("Сохранено.", "Saved.")
-    val LOCAL_MODE get() = t("Без сервера: всё считается на этом телефоне.", "No server: everything is worked out on this phone.")
     val MODEL_KEY get() = t("Ключ DeepSeek", "DeepSeek key")
     val MODEL_KEY_SET get() = t("Ключ DeepSeek задан", "DeepSeek key is set")
     val MODEL_KEY_HINT get() = t(
@@ -320,16 +286,17 @@ object Texts {
     val LANGUAGE_NAME get() = t("Русский", "English")
 
     // proposals: values the model found, to confirm
-    val PROPOSAL_OWN get() = t("свой вариант", "my own values")
-    val PROPOSAL_SKIP get() = t("пропустить", "skip")
-    val PROPOSAL_SAVE get() = t("занести", "save")
+    val PROPOSAL_OWN get() = t("Свой вариант", "Enter my own")
+    val PROPOSAL_SKIP get() = t("Пропустить", "Skip")
+    val PROPOSAL_SAVE get() = t("Сохранить", "Save")
     val PROPOSAL_OWN_SOURCE get() = t("введено вручную", "entered by hand")
     val PROPOSAL_TYPICAL get() = t("типичные значения", "typical values")
 
     // "Записать?"
     val CONFIRM_QUESTION get() = t("Записать?", "Record?")
-    val CONFIRM_RECORD get() = t("записать", "record")
-    val CONFIRM_DROP get() = t("не записывать", "don't record")
+    val CONFIRM_RECORD get() = t("Записать", "Record")
+    val CONFIRM_DROP get() = t("Не записывать", "Don't record")
+    val CLARIFICATION get() = t("Уточнение", "Clarification")
     val QUESTION_HINT get() = t("Ответь сообщением", "Answer with a message")
 
     // an entry opened for editing
@@ -341,7 +308,7 @@ object Texts {
     val UNDO get() = t("вернуть", "undo")
 
     // the history page
-    val HISTORY_EXPORT get() = t("экспорт", "export")
+    val HISTORY_EXPORT get() = t("Экспорт", "Export")
 
     // export of the history
     val EXPORT get() = t("Экспорт истории", "Export history")
@@ -525,12 +492,11 @@ object Texts {
     )
 
     // accessibility
-    val CD_SETTINGS get() = t("Настройки и история", "Settings and history")
+    val CD_SETTINGS get() = t("Настройки", "Settings")
     val CD_BACK get() = t("Назад", "Back")
     val CD_CLOSE get() = t("Закрыть", "Close")
     val CD_SHUTTER get() = t("Сделать снимок", "Take a picture")
     val CD_SUMMARY get() = t("Итог дня", "Day total")
     val CD_SEND get() = t("Отправить", "Send")
-    val CD_MIC get() = t("Микрофон", "Microphone")
     val CD_CAMERA get() = t("Камера", "Camera")
 }

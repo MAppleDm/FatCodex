@@ -17,7 +17,6 @@ import java.time.LocalDate
 
 enum class Screen { Main, Settings, Foods, Journal, Export, Agent, About, History, Me, Watch }
 
-enum class VoicePhase { Idle, Listening, Recording, Transcribing }
 
 /**
  * One line of the feed. The feed is a conversation, read like a messenger: each message the user sent, then what the app
@@ -76,8 +75,7 @@ data class MainUiState(
     val weight: WeightSummary? = null,
     val draft: String = "",
     val editing: EditState? = null,
-    val voice: VoicePhase = VoicePhase.Idle,
-    /** A short transient message above the input (voice errors and the like). */
+    /** A short transient message above the input. */
     val notice: String? = null,
     val cameraOpen: Boolean = false,
     val screen: Screen = Screen.Main,
@@ -156,12 +154,9 @@ internal data class Local(
     val day: LocalDate,
     val today: LocalDate,
     val draft: String = "",
-    val draftFromVoice: Boolean = false,
-    val voiceBase: String = "",
     val summaryExpanded: Boolean = false,
     val editing: EditState? = null,
     val weightActionsId: String? = null,
-    val voice: VoicePhase = VoicePhase.Idle,
     val notice: String? = null,
     val cameraOpen: Boolean = false,
     val screen: Screen = Screen.Main,
@@ -253,7 +248,6 @@ internal fun buildState(
         },
         draft = local.draft,
         editing = local.editing,
-        voice = local.voice,
         notice = local.notice,
         cameraOpen = local.cameraOpen,
         screen = local.screen,

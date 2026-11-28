@@ -10,7 +10,6 @@ import dev.dietapp.data.net.MessageResultDto
 import dev.dietapp.data.net.PendingQuestionBody
 import dev.dietapp.data.net.Per100Dto
 import dev.dietapp.data.net.RequestCodeBody
-import dev.dietapp.data.net.SttDto
 import dev.dietapp.data.net.SyncDto
 import dev.dietapp.data.net.TokenDto
 import dev.dietapp.data.net.VerifyBody
@@ -91,7 +90,6 @@ class DtoContractTest {
             serializer<MessageResultDto>() to "MessageOut",
             serializer<WeightDto>() to "WeightOut",
             serializer<SyncDto>() to "SyncOut",
-            serializer<SttDto>() to "SttOut",
             serializer<ErrorBody>() to "ErrorDetail",
         ).forEach { (dto, name) -> assertKnown(dto, name) }
     }

@@ -9,8 +9,6 @@ import dev.dietapp.data.local.AppMode
 import dev.dietapp.data.local.FoodInput
 import dev.dietapp.data.local.NEEDS_KEY
 import dev.dietapp.data.net.AppError
-import dev.dietapp.data.repo.LOCAL_SPEECH_MESSAGE
-import dev.dietapp.data.repo.SpeechRepositoryImpl
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -303,7 +301,7 @@ class LocalModeTest {
         val failed = env.db.outbox().observeAll().first().single()
         assertEquals("failed", failed.state)
         assertEquals(
-            "Ключ DeepSeek не подошёл (HTTP 401: bad key). Проверь его в «О приложении → Агент».",
+            "Ключ DeepSeek не подошёл (HTTP 401: bad key). Проверь его в «Настройки → Агент».",
             failed.error,
         )
         assertEquals(1, env.server.requestCount) // a bad key is not retried
@@ -389,14 +387,7 @@ class LocalModeTest {
         assertEquals(listOf("failed"), env.db.outbox().observeAll().first().map { it.state })
     }
 
-    // ---------- speech, settings, reset ----------
-
-    @Test fun `server speech recognition is not available without a server`() = runTest {
-        val speech = SpeechRepositoryImpl(env.api, env.json, env.mode)
-        val error = speech.transcribe(byteArrayOf(1), "a.m4a", "audio/mp4", "ru").exceptionOrNull() as AppError
-        assertEquals(LOCAL_SPEECH_MESSAGE, error.message)
-        assertEquals(0, env.server.requestCount)
-    }
+    // ---------- settings and reset ----------
 
     @Test fun `capabilities follow the mode and the key`() = runTest {
         env.mode.set(null)

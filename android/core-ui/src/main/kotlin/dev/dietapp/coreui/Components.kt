@@ -1,6 +1,5 @@
 package dev.dietapp.coreui
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -12,10 +11,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -46,7 +43,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -158,8 +154,7 @@ fun UnderlineField(
 // ---------- day summary ----------
 
 /**
- * "1 420 / 1 900 ккал" with the day's date pressed to the right edge, over "Б 90 · Ж 50 · У 140": two lines so that a
- * long figure never breaks the macros apart. The date is there folded and open. Tap to expand.
+ * Calories and macronutrients on separate lines. Tap to expand the daily totals.
  *
  * The numbers count to their new value when a food is recorded, changed or removed, with a touch of orange that fades as
  * they settle ([rememberCounted]); [details] gets the count of the calories so what it shows follows it. [resetKey] says when a
@@ -175,7 +170,6 @@ fun DaySummary(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    date: String? = null,
     resetKey: Any? = null,
     details: @Composable ColumnScope.(shownKcal: Int) -> Unit = {},
 ) {
@@ -209,36 +203,15 @@ fun DaySummary(
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .semantics(mergeDescendants = true) {},
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Give the numbers the full line on a small screen or with larger text; a date must not orphan the unit.
-            val stackDate = maxWidth / LocalDensity.current.fontScale < 300.dp
-            Column {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                    Text(energy, style = AppTheme.type.body.copy(lineHeight = 40.sp), modifier = Modifier.weight(1f, fill = false))
-                    if (date != null && !stackDate) SummaryDate(date, Modifier.padding(start = 12.dp, top = 4.dp))
-                }
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(macros, style = AppTheme.type.secondary.copy(fontSize = 14.sp))
-                    if (date != null && stackDate) SummaryDate(date)
-                }
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(energy, style = AppTheme.type.body.copy(lineHeight = 40.sp), modifier = Modifier.weight(1f))
+            ChevronIcon(c.secondary, up = expanded)
         }
+        Text(macros, style = AppTheme.type.secondary, modifier = Modifier.padding(top = 2.dp))
         if (expanded) {
             Spacer(Modifier.height(12.dp))
             details(shownKcal.value)
         }
-    }
-}
-
-@Composable
-private fun SummaryDate(date: String, modifier: Modifier = Modifier) {
-    Crossfade(date, animationSpec = tween(180), modifier = modifier, label = "date") {
-        Text(it, style = AppTheme.type.caption)
     }
 }
 
@@ -422,12 +395,14 @@ fun MessageRow(
     thumbnail: ImageBitmap? = null,
     thumbnailDescription: String? = null,
     progress: String? = null,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     val t = AppTheme.type
     val c = AppTheme.colors
     Column(
-        modifier.fillMaxWidth().tap(onClick = onClick).padding(start = 56.dp, end = 12.dp, top = if (newTurn) 14.dp else 3.dp, bottom = 3.dp),
+        modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.tap(onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
+            .padding(start = 56.dp, end = 12.dp, top = if (newTurn) 12.dp else 3.dp, bottom = 3.dp),
         horizontalAlignment = Alignment.End,
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -457,8 +432,6 @@ fun MessageRow(
                     Text(
                         text,
                         style = t.body.copy(color = if (isError) c.error else c.foreground),
-                        maxLines = 8,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                     )
                 }
@@ -556,22 +529,15 @@ fun Sparkline(raw: List<Double>, trend: List<Double>, modifier: Modifier = Modif
 
 // ---------- input bar ----------
 
-/**
- * The only input of the app. Two icons, no captions: camera, and microphone (which becomes "send"
- * as soon as there is text).
- */
 @Composable
 fun InputBar(
     value: String,
     onValueChange: (String) -> Unit,
     onSend: () -> Unit,
-    onMic: () -> Unit,
     onCamera: () -> Unit,
-    listening: Boolean,
     placeholder: String,
     modifier: Modifier = Modifier,
     sendDescription: String = CoreTexts.send,
-    micDescription: String = CoreTexts.mic,
     cameraDescription: String = CoreTexts.camera,
 ) {
     val c = AppTheme.colors
@@ -598,9 +564,7 @@ fun InputBar(
             }
             IconAction(onCamera, cameraDescription) { CameraIcon(it) }
             if (hasText) {
-                IconAction(onSend, sendDescription) { SendIcon(it) }
-            } else {
-                IconAction(onMic, micDescription, active = listening) { MicIcon(it) }
+                IconAction(onSend, sendDescription, active = true) { SendIcon(it) }
             }
         }
     }

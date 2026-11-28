@@ -15,8 +15,6 @@ import dev.dietapp.data.repo.AuthRepository
 import dev.dietapp.data.repo.AuthRepositoryImpl
 import dev.dietapp.data.repo.DiaryRepository
 import dev.dietapp.data.repo.DiaryRepositoryImpl
-import dev.dietapp.data.repo.SpeechRepository
-import dev.dietapp.data.repo.SpeechRepositoryImpl
 import dev.dietapp.data.local.ModeStore
 import java.time.Clock
 import java.util.concurrent.TimeUnit
@@ -108,7 +106,6 @@ object DataProvidesModule {
 abstract class DataBindsModule {
     @Binds abstract fun diary(impl: DiaryRepositoryImpl): DiaryRepository
     @Binds abstract fun auth(impl: AuthRepositoryImpl): AuthRepository
-    @Binds abstract fun speech(impl: SpeechRepositoryImpl): SpeechRepository
     @Binds abstract fun body(impl: dev.dietapp.data.repo.BodyRepositoryImpl): dev.dietapp.data.repo.BodyRepository
     @Binds abstract fun export(impl: dev.dietapp.data.repo.ExportRepositoryImpl): dev.dietapp.data.repo.ExportRepository
     @Binds abstract fun watch(impl: dev.dietapp.data.repo.WatchRepositoryImpl): dev.dietapp.data.repo.WatchRepository

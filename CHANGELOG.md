@@ -2,6 +2,14 @@
 
 User-facing releases follow `vMAJOR.MINOR.PATCH`. See [RELEASING.md](RELEASING.md).
 
+## v0.6.0 — 2026-11-28
+
+- Tap the date in the diary to open the history calendar and export. History moved out of Settings.
+- Settings groups diary tools, model controls, appearance, sound, and security. About shows the version, updates, and links, with expandable details about diary data.
+- The chat has clearer cards for clarifications, food options, and confirmation before recording. Long messages can be read in full.
+- The app's voice input and microphone permission were removed. Entries can be added by text or photo.
+- Android version code is now 7. The APK can update v0.5.0 in place.
+
 ## v0.5.0 — 2026-10-29
 
 - The chat reads like a messenger: your messages and picks on the right, the agent's replies, questions and changes on the left, in the order they happened. Answered questions stay in the chat instead of folding into the food.

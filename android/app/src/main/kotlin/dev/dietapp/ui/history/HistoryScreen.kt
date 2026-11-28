@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,13 +28,15 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.dietapp.Texts
 import dev.dietapp.coreui.AppColors
 import dev.dietapp.coreui.AppTheme
-import dev.dietapp.coreui.BackIcon
+import dev.dietapp.coreui.CloseIcon
 import dev.dietapp.coreui.Hairline
 import dev.dietapp.coreui.IconAction
 import dev.dietapp.coreui.TextAction
@@ -76,30 +76,33 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
     onOpenExport: () -> Unit = {},
     today: LocalDate = LocalDate.now(),
+    selectedDay: LocalDate = today,
 ) {
-    Column(modifier.fillMaxSize().background(AppTheme.colors.background).statusBarsPadding().navigationBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp)) {
-            IconAction(onBack, Texts.CD_BACK) { BackIcon(it) }
-            Text(Texts.HISTORY, style = AppTheme.type.body, modifier = Modifier.padding(start = 4.dp).weight(1f))
-            TextAction(Texts.HISTORY_EXPORT, onOpenExport, Modifier.testTag("history-export"), color = AppTheme.colors.secondary)
-        }
-        Hairline()
-        if (days.isEmpty()) {
-            Text(Texts.NO_HISTORY, style = AppTheme.type.secondary, modifier = Modifier.padding(16.dp).testTag("history-empty"))
-            return@Column
+    Column(modifier.fillMaxWidth().background(AppTheme.colors.surface).testTag("history-picker")) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp)) {
+            Text(
+                Texts.HISTORY, style = AppTheme.type.body.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f),
+            )
+            TextAction(Texts.HISTORY_EXPORT, onOpenExport, Modifier.testTag("history-export"), color = AppTheme.colors.recorded)
+            IconAction(onBack, Texts.CD_CLOSE) { CloseIcon(it) }
         }
         val byDay = remember(days) { days.associateBy { it.day } }
-        val reference = goal?.takeIf { it > 0 }?.toDouble() ?: days.maxOf { it.totals.kcal }.coerceAtLeast(1.0)
-        val weeks = remember(days, today) { weeksOldestFirst(days.minOf { it.day }, today) }
-        // opens on the latest weeks; a calendar shorter than the screen simply starts at the top
-        val listState = rememberLazyListState(initialFirstVisibleItemIndex = weeks.lastIndex)
+        val reference = goal?.takeIf { it > 0 }?.toDouble() ?: (days.maxOfOrNull { it.totals.kcal } ?: 0.0).coerceAtLeast(1.0)
+        val weeks = remember(days, today, selectedDay) { weeksOldestFirst(minOf(days.minOfOrNull { it.day } ?: today, selectedDay), today) }
+        val selectedWeek = selectedDay.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = weeks.indexOf(selectedWeek).takeIf { it >= 0 } ?: weeks.lastIndex)
 
         WeekdayHeader()
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("history"), state = listState) {
-            items(weeks, key = { it.toString() }) { monday -> WeekRow(monday, today, byDay, reference, onPickDay) }
+        LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("history"), state = listState) {
+            items(weeks, key = { it.toString() }) { monday -> WeekRow(monday, today, selectedDay, byDay, reference, onPickDay) }
         }
-        Hairline()
-        Legend(reference)
+        if (days.isEmpty()) {
+            Text(Texts.NO_HISTORY, style = AppTheme.type.secondary, modifier = Modifier.padding(16.dp).testTag("history-empty"))
+        } else {
+            Hairline(Modifier.padding(top = 4.dp))
+            Legend(reference)
+        }
     }
 }
 
@@ -120,18 +123,19 @@ internal fun heatFraction(kcal: Double, reference: Double): Float = (kcal / refe
  */
 internal fun textOn(fill: Color): Color = if (fill.luminance() > 0.18f) Color.Black else Color.White
 
+private fun emptyFill(c: AppColors): Color = if (c.heatEmpty == c.surface) c.background else c.heatEmpty
+
 private fun fillOf(summary: DaySummary?, reference: Double, c: AppColors): Color =
-    if (summary == null) c.heatEmpty else lerp(c.heatLow, c.heatHigh, heatFraction(summary.totals.kcal, reference))
+    if (summary == null) emptyFill(c) else lerp(c.heatLow, c.heatHigh, heatFraction(summary.totals.kcal, reference))
 
 @Composable
 private fun WeekdayHeader() {
     val names = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT_STANDALONE, Lang.current.locale).removeSuffix(".") }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp + MONTH_COLUMN, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
         names.forEach {
-            Text(
-                it, style = AppTheme.type.caption.copy(color = AppTheme.colors.tertiary, fontSize = 11.sp),
-                modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-            )
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(it, style = AppTheme.type.caption.copy(color = AppTheme.colors.tertiary, fontSize = 11.sp))
+            }
         }
     }
 }
@@ -139,7 +143,7 @@ private fun WeekdayHeader() {
 private val MONTH_COLUMN = 36.dp
 
 @Composable
-private fun WeekRow(monday: LocalDate, today: LocalDate, byDay: Map<LocalDate, DaySummary>, reference: Double, onPick: (LocalDate) -> Unit) {
+private fun WeekRow(monday: LocalDate, today: LocalDate, selectedDay: LocalDate, byDay: Map<LocalDate, DaySummary>, reference: Double, onPick: (LocalDate) -> Unit) {
     val dates = (0L..6L).map { monday.plusDays(it) }
     // the month is named on the week that holds its first day, if that day is there (not one that has not come yet)
     val first = dates.firstOrNull { it.dayOfMonth == 1 && !it.isAfter(today) }
@@ -150,14 +154,14 @@ private fun WeekRow(monday: LocalDate, today: LocalDate, byDay: Map<LocalDate, D
         )
         dates.forEach { date ->
             Box(Modifier.weight(1f).padding(2.dp).aspectRatio(1f)) {
-                if (!date.isAfter(today)) DayCell(date, byDay[date], reference, date == today, onPick)
+                if (!date.isAfter(today)) DayCell(date, byDay[date], reference, date == today, date == selectedDay, onPick)
             }
         }
     }
 }
 
 @Composable
-private fun DayCell(date: LocalDate, summary: DaySummary?, reference: Double, isToday: Boolean, onPick: (LocalDate) -> Unit) {
+private fun DayCell(date: LocalDate, summary: DaySummary?, reference: Double, isToday: Boolean, isSelected: Boolean, onPick: (LocalDate) -> Unit) {
     val c = AppTheme.colors
     val fill = fillOf(summary, reference, c)
     val textColor = if (summary == null) c.secondary else textOn(fill)
@@ -167,14 +171,24 @@ private fun DayCell(date: LocalDate, summary: DaySummary?, reference: Double, is
         Modifier.fillMaxSize()
             .clip(CellShape)
             .background(fill)
-            .then(if (isToday) Modifier.border(1.5.dp, c.time, CellShape) else Modifier)
+            .then(
+                when {
+                    isSelected -> Modifier.border(2.dp, c.recorded, CellShape)
+                    isToday -> Modifier.border(1.dp, c.time, CellShape)
+                    else -> Modifier
+                },
+            )
             .tap { onPick(date) }
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                selected = isSelected
+            }
             .testTag("day-$date"),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            date.dayOfMonth.toString(), style = AppTheme.type.monoSecondary.copy(fontSize = 11.sp, lineHeight = 14.sp, color = textColor),
-            modifier = Modifier.padding(start = 5.dp, top = 3.dp),
+            date.dayOfMonth.toString(),
+            style = AppTheme.type.monoSecondary.copy(color = textColor, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal),
         )
     }
 }
@@ -183,7 +197,7 @@ private fun DayCell(date: LocalDate, summary: DaySummary?, reference: Double, is
 @Composable
 private fun Legend(reference: Double) {
     val c = AppTheme.colors
-    val steps = listOf(c.heatEmpty, lerp(c.heatLow, c.heatHigh, 0f), lerp(c.heatLow, c.heatHigh, 0.33f), lerp(c.heatLow, c.heatHigh, 0.66f), c.heatHigh)
+    val steps = listOf(emptyFill(c), c.heatLow, lerp(c.heatLow, c.heatHigh, 0.33f), lerp(c.heatLow, c.heatHigh, 0.66f), c.heatHigh)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}.testTag("history-legend"),
         verticalAlignment = Alignment.CenterVertically,

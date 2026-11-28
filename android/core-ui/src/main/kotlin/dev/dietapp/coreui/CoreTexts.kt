@@ -15,7 +15,6 @@ object CoreTexts {
     val gramsHint get() = t("граммы", "grams")
     val delete get() = t("удалить", "delete")
     val send get() = t("Отправить", "Send")
-    val mic get() = t("Микрофон", "Microphone")
     val camera get() = t("Камера", "Camera")
     val parts get() = t("Состав", "Ingredients")
 }
