@@ -21,7 +21,6 @@ import dev.dietapp.data.local.LocalSettings
 import dev.dietapp.data.net.AppError
 import dev.dietapp.data.repo.AuthRepository
 import dev.dietapp.data.repo.DiaryRepository
-import dev.dietapp.data.repo.SpeechRepository
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -185,16 +184,6 @@ class FakeDiary : DiaryRepository {
     val retriedOutbox = mutableListOf<String>()
     override suspend fun retryOutbox(id: String) { retriedOutbox += id }
     override fun requestSync(pull: Boolean) { syncRequests += pull }
-}
-
-class FakeSpeech : SpeechRepository {
-    var result: Result<String> = Result.success("две вареные яйца")
-    val calls = mutableListOf<Triple<Int, String, String?>>()
-
-    override suspend fun transcribe(audio: ByteArray, filename: String, mime: String, language: String?): Result<String> {
-        calls += Triple(audio.size, mime, language)
-        return result
-    }
 }
 
 class FakeAuth : AuthRepository {

@@ -17,7 +17,6 @@ import dev.dietapp.data.local.Capabilities
 import dev.dietapp.data.local.LocalSettings
 import dev.dietapp.data.local.NEEDS_KEY
 import dev.dietapp.data.repo.DiaryRepository
-import dev.dietapp.data.repo.SpeechRepository
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -61,18 +60,14 @@ interface MainActions {
     fun onNoteTap(noteId: Long)
     fun onBackToToday()
     fun onOpenSettings()
+    fun onOpenHistory()
     fun onCloseSettings()
     fun onOpenCamera()
     fun onCloseCamera()
     fun onPhoto(jpeg: ByteArray)
     fun onCameraFailed()
     fun onGalleryFailed()
-    fun onVoiceListening()
-    fun onVoiceText(text: String, final: Boolean)
-    fun onVoiceRecording()
-    fun onVoiceRecorded(audio: ByteArray, mime: String, filename: String)
-    fun onVoiceStopped()
-    fun onVoiceProblem(message: String)
+    fun onCameraDenied()
     /** One of the options of the offer [noteId] (several can be open at once, each on its line of the chat). */
     fun onProposalPick(noteId: Long, index: Int)
     fun onProposalCustom(noteId: Long)
@@ -104,7 +99,6 @@ private const val DRAFT = "draft"
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val diary: DiaryRepository,
-    private val speech: SpeechRepository,
     localSettings: LocalSettings,
     private val clock: Clock,
     /** Keeps what is being typed when the system closes the app in the background (Hilt hands in the screen's own). */
@@ -169,12 +163,12 @@ class MainViewModel @Inject constructor(
     // ---------- input ----------
 
     override fun onDraftChange(text: String) =
-        update { it.copy(draft = text, draftFromVoice = it.draftFromVoice && text.isNotEmpty(), notice = null) }
+        update { it.copy(draft = text, notice = null) }
 
     /** Text shared into the app: it goes into the input, it is not sent on its own. */
     fun onSharedText(text: String) {
         val clean = text.trim().take(MAX_SHARED)
-        if (clean.isNotEmpty()) update { it.copy(draft = clean, draftFromVoice = false, screen = Screen.Main, notice = null) }
+        if (clean.isNotEmpty()) update { it.copy(draft = clean, screen = Screen.Main, notice = null) }
     }
 
     override fun onSend() {
@@ -188,13 +182,13 @@ class MainViewModel @Inject constructor(
             return
         }
         closeEdits()
-        update { it.copy(draft = "", draftFromVoice = false, notice = null, voiceBase = "") }
+        update { it.copy(draft = "", notice = null) }
         viewModelScope.launch {
             if (kg != null) {
                 diary.addWeight(l.day, kg, clock.instant())
                 _effects.tryEmit(UiEffect.Confirm)
             } else {
-                diary.sendMessage(text, null, l.day, now(), if (l.draftFromVoice) MessageSource.Voice else MessageSource.Text)
+                diary.sendMessage(text, null, l.day, now(), MessageSource.Text)
             }
         }
     }
@@ -203,7 +197,7 @@ class MainViewModel @Inject constructor(
         val l = local.value
         val caption = l.draft.trim().takeIf { it.isNotEmpty() }
         closeEdits()
-        update { it.copy(cameraOpen = false, draft = "", draftFromVoice = false, voiceBase = "") }
+        update { it.copy(cameraOpen = false, draft = "", notice = null) }
         viewModelScope.launch { diary.sendMessage(caption, jpeg, l.day, now(), MessageSource.Photo) }
     }
 
@@ -220,6 +214,7 @@ class MainViewModel @Inject constructor(
         if (uiState.value.needsKey) showNotice(NEEDS_KEY) else update { it.copy(cameraOpen = true, notice = null) }
     }
     override fun onCloseCamera() = update { it.copy(cameraOpen = false) }
+    override fun onCameraDenied() = showNotice(Texts.CAMERA_DENIED)
     override fun onCameraFailed() {
         update { it.copy(cameraOpen = false) }
         showNotice(Texts.CAMERA_FAILED)
@@ -228,40 +223,6 @@ class MainViewModel @Inject constructor(
     override fun onGalleryFailed() {
         update { it.copy(cameraOpen = false) }
         showNotice(Texts.GALLERY_FAILED)
-    }
-
-    // ---------- voice ----------
-
-    override fun onVoiceListening() = update { it.copy(voice = VoicePhase.Listening, voiceBase = it.draft, notice = null) }
-    override fun onVoiceRecording() = update { it.copy(voice = VoicePhase.Recording, voiceBase = it.draft, notice = Texts.VOICE_RECORDING_HINT) }
-
-    override fun onVoiceText(text: String, final: Boolean) = update {
-        val joined = listOf(it.voiceBase.trim(), text.trim()).filter { part -> part.isNotEmpty() }.joinToString(" ")
-        it.copy(
-            draft = joined,
-            draftFromVoice = joined.isNotEmpty(),
-            voice = if (final) VoicePhase.Idle else it.voice,
-            notice = null,
-        )
-    }
-
-    override fun onVoiceStopped() = update { if (it.voice == VoicePhase.Transcribing) it else it.copy(voice = VoicePhase.Idle) }
-
-    override fun onVoiceProblem(message: String) {
-        update { it.copy(voice = VoicePhase.Idle) }
-        showNotice(message)
-    }
-
-    override fun onVoiceRecorded(audio: ByteArray, mime: String, filename: String) {
-        update { it.copy(voice = VoicePhase.Transcribing, notice = null) }
-        viewModelScope.launch {
-            speech.transcribe(audio, filename, mime, Locale.getDefault().language).fold(
-                onSuccess = { text ->
-                    if (text.isBlank()) onVoiceProblem(Texts.VOICE_NO_MATCH) else onVoiceText(text, final = true)
-                },
-                onFailure = { onVoiceProblem(it.message ?: Texts.VOICE_NO_MATCH) },
-            )
-        }
     }
 
     // ---------- summary and days ----------
@@ -276,17 +237,20 @@ class MainViewModel @Inject constructor(
     fun onOpenFoods() = update { it.copy(screen = Screen.Foods) }
     fun onCloseFoods() = update { it.copy(screen = Screen.Settings) }
     fun onOpenJournal() = update { it.copy(screen = Screen.Journal) }
-    fun onCloseJournal() = update { it.copy(screen = Screen.About) }
+    fun onCloseJournal() = update { it.copy(screen = Screen.Settings) }
     fun onOpenWatch() = update { it.copy(screen = Screen.Watch) }
     fun onCloseWatch() = update { it.copy(screen = Screen.Settings) }
     fun onOpenMe() = update { it.copy(screen = Screen.Me) }
     fun onCloseMe() = update { it.copy(screen = Screen.Settings) }
-    fun onOpenHistory() = update { it.copy(screen = Screen.History) }
-    fun onCloseHistory() = update { it.copy(screen = Screen.Settings) }
+    override fun onOpenHistory() {
+        closeEdits()
+        update { it.copy(screen = Screen.History) }
+    }
+    fun onCloseHistory() = update { it.copy(screen = Screen.Main) }
     fun onOpenAbout() = update { it.copy(screen = Screen.About) }
     fun onCloseAbout() = update { it.copy(screen = Screen.Settings) }
     fun onOpenAgent() = update { it.copy(screen = Screen.Agent) }
-    fun onCloseAgent() = update { it.copy(screen = Screen.About) }
+    fun onCloseAgent() = update { it.copy(screen = Screen.Settings) }
     fun onOpenExport() = update { it.copy(screen = Screen.Export) }
     fun onCloseExport() = update { it.copy(screen = Screen.History) }
 

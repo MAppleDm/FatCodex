@@ -166,11 +166,6 @@ interface AuthRepository {
     suspend fun logout()
 }
 
-interface SpeechRepository {
-    /** Server-side recognition, for devices where on-device recognition is not available. */
-    suspend fun transcribe(audio: ByteArray, filename: String, mime: String, language: String?): Result<String>
-}
-
 /**
  * The user's own food base (the only one there is), as the "База продуктов" screen sees it. The agent changes the same table from the chat.
  * Failures come back as [Result] with a message that can be shown as is.

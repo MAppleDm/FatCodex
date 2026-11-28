@@ -2,6 +2,9 @@ package dev.dietapp.ui.lock
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,7 +15,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
-import dev.dietapp.ui.about.AboutScreen
+import dev.dietapp.ui.settings.SettingsScreen
+import dev.dietapp.ui.settings.SettingsUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -127,42 +131,43 @@ class LockTest {
         assertEquals(1, opened)
     }
 
-    // ---------- the about page ----------
+    // ---------- the settings page ----------
 
-    private fun about(on: Boolean = false, support: LockSupport = LockSupport.Ready, onToggle: () -> Unit = {}) = compose.setContent {
+    private fun settings(on: Boolean = false, support: LockSupport = LockSupport.Ready, onToggle: () -> Unit = {}) = compose.setContent {
         AppTheme(darkTheme = false) {
-            AboutScreen(local = true, version = "0.2.0", onBack = {}, onOpenUrl = {}, lockOn = on, lockSupport = support, onToggleLock = onToggle)
+            SettingsScreen(SettingsUiState(local = true), onBack = {}, onLogout = {}, lockOn = on, lockSupport = support, onToggleLock = onToggle)
         }
     }
 
-    @Test fun `the about page has the lock, off, with what it does`() {
+    @Test fun `lock is off and can be toggled on supported devices`() {
         var toggled = 0
-        about(onToggle = { toggled++ })
-        compose.onNodeWithTag("about-lock").performScrollTo().assertTextContains(Texts.LOCK_OFF, substring = true)
-        compose.onNodeWithTag("lock-hint").assertTextContains(Texts.LOCK_HINT)
-        compose.onNodeWithTag("about-lock").performClick()
+        settings(onToggle = { toggled++ })
+        compose.onNodeWithTag("lock-entry").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("lock-hint", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("lock-entry").performClick()
         assertEquals(1, toggled)
     }
 
-    @Test fun `a lock that is on says so, with what it does`() {
-        about(on = true, support = LockSupport.Ready)
-        compose.onNodeWithTag("about-lock").performScrollTo().assertTextContains(Texts.LOCK_ON, substring = true)
-        compose.onNodeWithTag("lock-hint").assertTextContains(Texts.LOCK_HINT)
+    @Test fun `the switch reflects that app lock is on`() {
+        settings(on = true, support = LockSupport.Ready)
+        compose.onNodeWithTag("lock-entry").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("lock-hint", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun `a lock that is on while the phone's own lock has gone says it does not check, and how to turn it off`() {
-        about(on = true, support = LockSupport.NotSet)
-        compose.onNodeWithTag("about-lock").performScrollTo().assertTextContains(Texts.LOCK_ON, substring = true)
-        compose.onNodeWithTag("lock-hint").assertTextContains(Texts.LOCK_BROKEN)
+        settings(on = true, support = LockSupport.NotSet)
+        compose.onNodeWithTag("lock-entry").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("lock-hint", useUnmergedTree = true).assertTextContains(Texts.LOCK_BROKEN)
     }
 
     @Test fun `a phone with no screen lock says what to do first`() {
-        about(support = LockSupport.NotSet)
-        compose.onNodeWithTag("lock-hint").performScrollTo().assertTextContains(Texts.LOCK_NOT_SET)
+        settings(support = LockSupport.NotSet)
+        compose.onNodeWithTag("lock-entry").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("lock-hint", useUnmergedTree = true).performScrollTo().assertTextContains(Texts.LOCK_NOT_SET)
     }
 
     @Test fun `a phone that cannot check anyone says so`() {
-        about(support = LockSupport.Unavailable)
-        compose.onNodeWithTag("lock-hint").performScrollTo().assertTextContains(Texts.LOCK_UNAVAILABLE)
+        settings(support = LockSupport.Unavailable)
+        compose.onNodeWithTag("lock-hint", useUnmergedTree = true).performScrollTo().assertTextContains(Texts.LOCK_UNAVAILABLE)
     }
 }

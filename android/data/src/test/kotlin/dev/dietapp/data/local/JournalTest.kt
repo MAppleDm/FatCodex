@@ -55,7 +55,7 @@ class JournalTest {
         say("гречка 200 г")
 
         assertEquals(
-            "Агент ответил непонятно. Подробности — в журнале (О приложении → Журнал).",
+            "Агент ответил непонятно. Подробности в «Настройки → Журнал».",
             failure(),
         )
         assertTrue("nothing is recorded in the agent's place", env.db.entries().forDay(DAY.toString()).isEmpty())
@@ -147,7 +147,7 @@ class JournalTest {
     @Test fun `failure details are short and concrete`() {
         assertEquals("HTTP 400: x", ModelFailure.Rejected("HTTP 400: x").detail)
         assertEquals(
-            "Ключ DeepSeek не подошёл (HTTP 402: Insufficient Balance). Проверь его в «О приложении → Агент».",
+            "Ключ DeepSeek не подошёл (HTTP 402: Insufficient Balance). Проверь его в «Настройки → Агент».",
             modelError(ModelFailure.Auth("HTTP 402: Insufficient Balance")).message,
         )
     }

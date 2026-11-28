@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.Texts
@@ -153,9 +152,8 @@ class ExportNavigationTest {
     @get:Rule val mainRule = MainDispatcherRule()
 
     @Test fun `the main view model opens and closes the export screen, back to the history`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
-        vm.onOpenSettings()
         vm.onOpenHistory()
         vm.onOpenExport()
         assertEquals(Screen.Export, vm.uiState.value.screen)
@@ -163,31 +161,28 @@ class ExportNavigationTest {
         assertEquals("the export is reached from the history, so back goes there", Screen.History, vm.uiState.value.screen)
     }
 
-    @Test fun `the journal opens from the about page and back leads to the about page`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true), TEST_CLOCK)
+    @Test fun `the journal opens from settings and goes back there`() = runTest {
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         vm.onOpenSettings()
-        vm.onOpenAbout()
         vm.onOpenJournal()
         assertEquals(Screen.Journal, vm.uiState.value.screen)
         vm.onCloseJournal()
-        assertEquals(Screen.About, vm.uiState.value.screen)
-    }
-
-    @Test fun `the history page opens from settings and back leads to settings`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true), TEST_CLOCK)
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
-        vm.onOpenSettings()
-        vm.onOpenHistory()
-        assertEquals(Screen.History, vm.uiState.value.screen)
-        vm.onCloseHistory()
         assertEquals(Screen.Settings, vm.uiState.value.screen)
     }
 
-    @Test fun `picking a day in the history leaves the settings and shows that day`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true), TEST_CLOCK)
+    @Test fun `the history closes back to the diary`() = runTest {
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
-        vm.onOpenSettings()
+        vm.onOpenHistory()
+        assertEquals(Screen.History, vm.uiState.value.screen)
+        vm.onCloseHistory()
+        assertEquals(Screen.Main, vm.uiState.value.screen)
+    }
+
+    @Test fun `picking a date in history opens that day`() = runTest {
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true), TEST_CLOCK)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         vm.onOpenHistory()
         vm.onSelectDay(java.time.LocalDate.parse("2026-09-28"))
         assertEquals(Screen.Main, vm.uiState.value.screen)
@@ -195,7 +190,7 @@ class ExportNavigationTest {
     }
 
     @Test fun `the about page opens from settings and back leads to settings`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true), TEST_CLOCK)
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         vm.onOpenSettings()
         vm.onOpenAbout()
@@ -204,14 +199,13 @@ class ExportNavigationTest {
         assertEquals(Screen.Settings, vm.uiState.value.screen)
     }
 
-    @Test fun `the agent page opens from the about page and back leads to the about page`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(local = true), TEST_CLOCK)
+    @Test fun `the agent opens from settings and goes back there`() = runTest {
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(local = true), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         vm.onOpenSettings()
-        vm.onOpenAbout()
         vm.onOpenAgent()
         assertEquals(Screen.Agent, vm.uiState.value.screen)
         vm.onCloseAgent()
-        assertEquals(Screen.About, vm.uiState.value.screen)
+        assertEquals(Screen.Settings, vm.uiState.value.screen)
     }
 }

@@ -38,15 +38,18 @@ fun LockIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size
 }
 
 @Composable
-fun MicIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(24.dp)) {
+fun CalendarIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(24.dp)) {
     val w = size.width
-    drawRoundRect(color, Offset(w * 0.375f, w * 0.12f), Size(w * 0.25f, w * 0.45f), CornerRadius(w * 0.125f), style = stroke())
-    val arc = Path().apply {
-        moveTo(w * 0.22f, w * 0.46f)
-        cubicTo(w * 0.22f, w * 0.78f, w * 0.78f, w * 0.78f, w * 0.78f, w * 0.46f)
+    drawRoundRect(color, Offset(w * 0.18f, w * 0.23f), Size(w * 0.64f, w * 0.6f), CornerRadius(w * 0.09f), style = stroke())
+    val marks = Path().apply {
+        moveTo(w * 0.18f, w * 0.43f)
+        lineTo(w * 0.82f, w * 0.43f)
+        for (x in listOf(0.35f, 0.65f)) {
+            moveTo(w * x, w * 0.15f)
+            lineTo(w * x, w * 0.31f)
+        }
     }
-    drawPath(arc, color, style = stroke())
-    drawLine(color, Offset(w * 0.5f, w * 0.72f), Offset(w * 0.5f, w * 0.88f), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+    drawPath(marks, color, style = stroke())
 }
 
 @Composable
@@ -71,7 +74,7 @@ fun SendIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size
     drawPath(head, color, style = stroke())
 }
 
-/** Three dots: the "more" corner icon for settings and history. */
+/** Three dots for additional actions. */
 @Composable
 fun MoreIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(24.dp)) {
     val w = size.width
@@ -87,6 +90,17 @@ fun BackIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size
         lineTo(w * 0.62f, w * 0.8f)
     }
     drawPath(chevron, color, style = stroke())
+}
+
+@Composable
+fun ForwardIcon(color: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(20.dp)) {
+    val w = size.width
+    val path = Path().apply {
+        moveTo(w * 0.4f, w * 0.27f)
+        lineTo(w * 0.63f, w * 0.5f)
+        lineTo(w * 0.4f, w * 0.73f)
+    }
+    drawPath(path, color, style = stroke())
 }
 
 /** A small chevron: down while a list is folded, up while it is open. */

@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
 import dev.dietapp.TODAY
@@ -46,7 +45,7 @@ class ThumbnailFeedTest {
     private val diary = FakeDiary()
 
     private fun TestScope.viewModel(): Pair<MainViewModel, StateFlow<dev.dietapp.ui.main.MainUiState>> {
-        val vm = MainViewModel(diary, FakeSpeech(), FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(diary, FakeLocalSettings(), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         return vm to vm.uiState
     }
@@ -96,7 +95,7 @@ class ThumbnailScreenTest {
     private val diary = FakeDiary()
 
     private fun show() {
-        val vm = MainViewModel(diary, FakeSpeech(), FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(diary, FakeLocalSettings(), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 val state by vm.uiState.collectAsState()
@@ -144,7 +143,7 @@ class AboutMeNavigationTest {
     @get:Rule val mainRule = MainDispatcherRule()
 
     @Test fun `about me opens from settings and back leads to settings`() = runTest {
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(), TEST_CLOCK)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         vm.onOpenSettings()
         vm.onOpenMe()

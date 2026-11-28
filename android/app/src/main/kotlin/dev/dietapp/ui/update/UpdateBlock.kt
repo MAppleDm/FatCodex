@@ -11,8 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
-import dev.dietapp.coreui.Hairline
-import dev.dietapp.coreui.StatRow
+import dev.dietapp.ui.settings.PreferenceLink
 import java.util.Locale
 
 @Composable
@@ -25,9 +24,8 @@ fun UpdateBlock(
     onReleases: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().testTag("about-updates")) {
-        Text(Texts.UPDATES, style = AppTheme.type.caption, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
         val status = when (state.phase) {
-            UpdatePhase.Idle -> Texts.UPDATE_HINT
+            UpdatePhase.Idle -> null
             UpdatePhase.Checking -> Texts.UPDATE_CHECKING
             UpdatePhase.Current -> Texts.UPDATE_CURRENT
             UpdatePhase.NoReleases -> Texts.UPDATE_NO_RELEASES
@@ -36,26 +34,28 @@ fun UpdateBlock(
             UpdatePhase.Verifying -> Texts.UPDATE_VERIFYING
             UpdatePhase.Ready -> Texts.UPDATE_READY
         }
-        Text(status, style = AppTheme.type.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("update-status"))
+        if (status != null) {
+            Text(status, style = AppTheme.type.secondary, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp).testTag("update-status"))
+        }
         state.problem?.let { problem ->
             Text(Texts.updateProblem(problem), style = AppTheme.type.caption.copy(color = AppTheme.colors.error),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("update-error"))
         }
         when (state.phase) {
             UpdatePhase.Idle, UpdatePhase.Current, UpdatePhase.NoReleases ->
-                StatRow(Texts.UPDATE_CHECK, "›", Modifier.testTag("update-check"), onClick = onCheck)
+                PreferenceLink(Texts.UPDATE_CHECK, onCheck, Modifier.testTag("update-check"))
             UpdatePhase.Available -> {
                 val release = state.release
                 if (release?.apk != null) {
-                    StatRow(Texts.UPDATE_DOWNLOAD, updateSize(release.apk.size), Modifier.testTag("update-download"), onClick = onDownload)
+                    PreferenceLink(Texts.UPDATE_DOWNLOAD, onDownload, Modifier.testTag("update-download"), value = updateSize(release.apk.size))
                 } else {
                     Text(Texts.UPDATE_NO_APK, style = AppTheme.type.caption, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
                 if (!release?.notes.isNullOrBlank()) {
                     Text(release.notes, style = AppTheme.type.secondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("update-notes"))
                 }
-                StatRow(Texts.UPDATE_RELEASE_PAGE, "↗", Modifier.testTag("update-releases"), onClick = onReleases)
-                StatRow(Texts.UPDATE_CHECK, "›", Modifier.testTag("update-check"), onClick = onCheck)
+                PreferenceLink(Texts.UPDATE_RELEASE_PAGE, onReleases, Modifier.testTag("update-releases"), value = "↗", showChevron = false)
+                PreferenceLink(Texts.UPDATE_CHECK, onCheck, Modifier.testTag("update-check"))
             }
             UpdatePhase.Downloading -> {
                 val progress = if (state.total > 0) (state.bytes.toFloat() / state.total).coerceIn(0f, 1f) else 0f
@@ -63,16 +63,15 @@ fun UpdateBlock(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("update-progress"))
                 Text("${(progress * 100).toInt()}% · ${updateSize(state.bytes)} / ${updateSize(state.total)}",
                     style = AppTheme.type.caption, modifier = Modifier.padding(horizontal = 16.dp).testTag("update-bytes"))
-                StatRow(Texts.CANCEL, "×", Modifier.testTag("update-cancel"), onClick = onCancel)
+                PreferenceLink(Texts.CANCEL, onCancel, Modifier.testTag("update-cancel"), showChevron = false)
             }
             UpdatePhase.Ready -> {
-                StatRow(Texts.UPDATE_INSTALL, "›", Modifier.testTag("update-install"), onClick = onInstall)
+                PreferenceLink(Texts.UPDATE_INSTALL, onInstall, Modifier.testTag("update-install"))
                 Text(Texts.UPDATE_INSTALL_HINT, style = AppTheme.type.caption, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                StatRow(Texts.UPDATE_REMOVE, "×", Modifier.testTag("update-cancel"), onClick = onCancel)
+                PreferenceLink(Texts.UPDATE_REMOVE, onCancel, Modifier.testTag("update-cancel"), showChevron = false)
             }
             else -> Unit
         }
-        Hairline(Modifier.padding(top = 8.dp))
     }
 }
 

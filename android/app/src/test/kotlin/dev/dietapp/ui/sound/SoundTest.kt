@@ -4,7 +4,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -13,12 +14,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeLocalSettings
-import dev.dietapp.FakeSpeech
 import dev.dietapp.MainDispatcherRule
 import dev.dietapp.TEST_CLOCK
-import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
-import dev.dietapp.ui.about.AboutScreen
+import dev.dietapp.ui.settings.SettingsScreen
+import dev.dietapp.ui.settings.SettingsUiState
 import dev.dietapp.ui.main.MainScreen
 import dev.dietapp.ui.main.MainViewModel
 import dev.dietapp.ui.main.UiEffect
@@ -76,7 +76,7 @@ class SoundTest {
     @Test fun `a food in for good plays the sound, a haptic confirmation alone does not`() {
         val sound = CountingSound()
         val effects = MutableSharedFlow<UiEffect>(extraBufferCapacity = 4)
-        val vm = MainViewModel(FakeDiary(), FakeSpeech(), FakeLocalSettings(), TEST_CLOCK)
+        val vm = MainViewModel(FakeDiary(), FakeLocalSettings(), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalAddedSound provides sound) {
@@ -96,26 +96,26 @@ class SoundTest {
         assertEquals(1, sound.played)
     }
 
-    // ---------- the about page ----------
+    // ---------- the settings page ----------
 
-    @Test fun `the about page has the sound, with what it is for, and the row turns it on and off`() {
+    @Test fun `the sound switch is on and can be toggled`() {
         var toggled = 0
         compose.setContent {
             AppTheme(darkTheme = false) {
-                AboutScreen(local = true, version = "0.2.0", onBack = {}, onOpenUrl = {}, soundOn = true, onToggleSound = { toggled++ })
+                SettingsScreen(SettingsUiState(local = true), onBack = {}, onLogout = {}, soundOn = true, onToggleSound = { toggled++ })
             }
         }
-        compose.onNodeWithTag("about-sound").performScrollTo().assertIsDisplayed().assertTextContains(Texts.SOUND_ON, substring = true)
-        compose.onNodeWithTag("about-sound").performClick()
+        compose.onNodeWithTag("sound-entry").performScrollTo().assertIsDisplayed().assertIsOn()
+        compose.onNodeWithTag("sound-entry").performClick()
         assertEquals(1, toggled)
     }
 
     @Test fun `a sound that is off says so`() {
         compose.setContent {
             AppTheme(darkTheme = false) {
-                AboutScreen(local = true, version = "0.2.0", onBack = {}, onOpenUrl = {}, soundOn = false)
+                SettingsScreen(SettingsUiState(local = true), onBack = {}, onLogout = {}, soundOn = false)
             }
         }
-        compose.onNodeWithTag("about-sound").performScrollTo().assertTextContains(Texts.SOUND_OFF, substring = true)
+        compose.onNodeWithTag("sound-entry").performScrollTo().assertIsOff()
     }
 }
