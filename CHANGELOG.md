@@ -2,6 +2,13 @@
 
 User-facing releases follow `vMAJOR.MINOR.PATCH`. See [RELEASING.md](RELEASING.md).
 
+## v0.7.0 — 2026-12-20
+
+- The diary groups foods from one message into a meal. See calories, protein, fat and carbs for the whole meal and for each portion. A dash marks any macro that cannot be calculated from the available data.
+- Editing a portion or an ingredient updates the meal preview immediately. Recording waits for the edit to be saved.
+- Tap the daily total and open **Day’s conversation** to review messages, answered questions and food database changes. Open questions and failed messages stay in the diary.
+- Android version code is now 8. The APK can update v0.6.0 in place.
+
 ## v0.6.0 — 2026-11-28
 
 - Tap the date in the diary to open the history calendar and export. History moved out of Settings.
