@@ -3,7 +3,7 @@ package dev.dietapp.ui
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.Dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.dietapp.FakeDiary
 import dev.dietapp.FakeFoods
@@ -33,7 +32,6 @@ import dev.dietapp.ui.main.MainScreen
 import dev.dietapp.ui.main.MainViewModel
 import java.time.Instant
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +41,7 @@ class ConversationScreenTest {
     @get:Rule(order = 0) val mainRule = MainDispatcherRule()
     @get:Rule(order = 1) val compose = createComposeRule()
 
-    @Test fun `the user's message and the app's answer are separate lines that never overlap`() {
+    @Test fun `the meal replaces the request and the base receipt is available from the summary`() {
         val diary = FakeDiary()
         val at = Instant.parse("2026-09-30T05:00:00Z")
         diary.messages.value = listOf(Message("m1", TODAY, "казеиновый протеин 30 грамм с водой", false, at))
@@ -58,14 +56,16 @@ class ConversationScreenTest {
         }
         compose.waitForIdle()
 
-        val message = compose.onNodeWithTag("message").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val entryRow = compose.onNodeWithTag("entry").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val note = compose.onNodeWithTag("note").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("message above its entry: $message / $entryRow", message.bottom <= entryRow.top)
-        assertTrue("entry above the note: $entryRow / $note", entryRow.bottom <= note.top)
-        val text = compose.onNodeWithText("казеиновый протеин 30 грамм с водой", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val answer = compose.onNodeWithText("казеиновый протеин", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("the message is set off on the right: $text vs $answer", text.left >= Dp(56f) && text.left > answer.left)
+        compose.onNodeWithTag("entry").assertIsDisplayed().assertTextContains("108 ккал")
+        compose.onNodeWithTag("message").assertDoesNotExist()
+        compose.onNodeWithText("Добавил в базу", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("summary").performClick()
+        compose.onNodeWithTag("open-conversation").performClick()
+        compose.onNodeWithText("казеиновый протеин 30 грамм с водой").assertIsDisplayed()
+        compose.onNodeWithText("Добавил в базу", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("close-conversation").performClick()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        compose.onNodeWithText("Добавил в базу", substring = true).assertDoesNotExist()
     }
 
     /** The text field inside an underlined field tagged [tag]. */

@@ -12,13 +12,16 @@ Write what you ate or take a photo of your plate. FatCodex works out what it was
 
 ## How it feels
 
-- `oatmeal 60 g, banana` → two diary entries with calories and macros
+- `oatmeal 60 g, banana` → calories and macros for each food and for the whole meal
 - `less oil`, `that was half`, `remove the bread` → fixes what you already logged
 - `weight 82.4` → logs your weight and shows the trend
 - first start → five short questions about you (sex, age, height, weight, activity), then an estimate of how many kcal a day you burn
 - `borscht` → one row with a chevron: open it to see the ingredients and change one (more meat, no sour cream)
 - a watch and smart scales (through Health Connect, one button) → sleep, steps, workouts and the morning weigh-in appear by themselves
-- a photo of your plate → the app recognizes the food and keeps a small picture of it in the chat; a photo of a receipt or a menu (from the camera or the gallery) → it reads the lines
+- a photo of your plate → the recognized foods appear beside a thumbnail of the meal
+- a receipt or menu from the camera or gallery → the app reads each line
+
+Tap the daily total and open **Day’s conversation** to review messages, past questions and changes to your food database.
 
 ## Themes
 

@@ -139,7 +139,7 @@ class SyncEngine @Inject constructor(
                     targetEntryId = result.clarifyTargetId, resolved = false, createdAtMs = now, messageId = row.id),
             )
             result.entries.isEmpty() && result.removedIds.isEmpty() -> db.notes().insert(
-                NoteRow(day = row.day, kind = "info", text = dev.dietapp.data.local.NO_FOOD_NOTE, targetEntryId = null,
+                NoteRow(day = row.day, kind = "reply", text = dev.dietapp.data.local.NO_FOOD_NOTE, targetEntryId = null,
                     resolved = true, createdAtMs = now, messageId = row.id),
             )
         }

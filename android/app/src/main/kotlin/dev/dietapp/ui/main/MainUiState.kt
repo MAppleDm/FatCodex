@@ -1,11 +1,14 @@
 package dev.dietapp.ui.main
 
 import dev.dietapp.data.domain.DayContent
+import dev.dietapp.data.domain.Dish
 import dev.dietapp.data.domain.Entry
+import dev.dietapp.data.domain.EntryStatus
 import dev.dietapp.data.domain.FoodChoice
 import dev.dietapp.data.domain.NoteKind
 import dev.dietapp.data.domain.Message
 import dev.dietapp.data.domain.Note
+import dev.dietapp.data.domain.NutrientMath
 import dev.dietapp.data.domain.OutboxMessage
 import dev.dietapp.data.domain.Profile
 import dev.dietapp.data.domain.Totals
@@ -18,16 +21,43 @@ import java.time.LocalDate
 enum class Screen { Main, Settings, Foods, Journal, Export, Agent, About, History, Me, Watch }
 
 
-/**
- * One line of the feed. The feed is a conversation, read like a messenger: each message the user sent, then what the app
- * made of it (its entries, then its lines), in the order it happened. A question, an offer of values or a change to the
- * food base is asked where it came up and stays there once answered, with the answer after it.
- * Things that belong to no message (weigh-ins, older entries) sit by their own time.
- */
+/** Shared by the foods from one input. Only the first visible row carries the header. */
+data class MealHeader(private val foods: List<Entry>, val thumb: ByteArray?) {
+    val time = foods.firstOrNull { !it.pending }?.eatenAt
+    val total = if (foods.size > 1 && foods.none { it.pending }) foods.mealTotals() else null
+
+    fun preview(edit: EditState?, part: PartEdit?): MealTotals? {
+        if (total == null) return null
+        val next = foods.preview(edit, part) ?: return null
+        return if (next === foods) total else next.mealTotals()
+    }
+}
+
+data class MealTotals(
+    val kcal: Double,
+    val protein: Double?,
+    val fat: Double?,
+    val carbs: Double?,
+    val approximate: Boolean,
+)
+
+/** Round only after summing. A missing nutrient makes just that nutrient unknown. */
+private fun List<Entry>.mealTotals(): MealTotals? {
+    if (isEmpty() || any { it.kcal == null }) return null
+    val totals = Totals.of(this)
+    return MealTotals(
+        kcal = totals.kcal,
+        protein = totals.protein.takeIf { all { it.protein != null } },
+        fat = totals.fat.takeIf { all { it.fat != null } },
+        carbs = totals.carbs.takeIf { all { it.carbs != null } },
+        approximate = any { it.status == EntryStatus.Uncertain },
+    )
+}
+
 sealed interface FeedItem {
     val key: String
 
-    data class EntryItem(val entry: Entry) : FeedItem {
+    data class EntryItem(val entry: Entry, val header: MealHeader? = null) : FeedItem {
         override val key get() = "e:${entry.id}"
     }
 
@@ -35,8 +65,10 @@ sealed interface FeedItem {
         override val key get() = "w:${weight.id}"
     }
 
-    /** What the user sent. [pending] is set while it is waiting to be processed, or has failed. */
-    data class MessageItem(val message: Message, val pending: OutboxMessage?, val thumb: ByteArray? = null) : FeedItem {
+    /** The full exchange stays available from the day summary even after a decision leaves the feed. */
+    sealed interface ConversationItem : FeedItem
+
+    data class MessageItem(val message: Message, val pending: OutboxMessage?, val thumb: ByteArray? = null) : ConversationItem {
         override val key get() = "m:${message.id}"
     }
 
@@ -49,16 +81,46 @@ sealed interface FeedItem {
         val proposal: ProposalUi? = null,
         val baseChange: BaseChangeUi? = null,
         val open: Boolean = false,
-    ) : FeedItem {
+    ) : ConversationItem {
         override val key get() = "n:${note.id}"
+
+        val actionable get() = open || proposal != null || baseChange != null
+        val result get() = note.kind == NoteKind.Reply || note.kind == NoteKind.Error
     }
 }
 
-/** An entry being edited in place. [grams] stays text while the user types. */
-data class EditState(val entryId: String, val name: String, val grams: String)
+/** Keep the initial text so closing the editor cannot silently round the stored amount or undo a concurrent correction. */
+data class EditState(
+    val entryId: String, val name: String, val grams: String,
+    val initialName: String = name, val initialGrams: String = grams,
+) {
+    val amount get() = grams.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it <= 5000 }
+    val valid get() = name.isNotBlank() && (grams == initialGrams || amount != null)
+
+    fun preview(entry: Entry): Entry {
+        val renamed = if (name == initialName || name.isBlank()) entry else entry.copy(name = name.trim())
+        val value = amount?.takeIf { grams != initialGrams && it != entry.grams } ?: return renamed
+        // The diary also clears the estimate when the person supplies an exact amount.
+        val scaled = NutrientMath.rescale(renamed, value)
+        return if (entry.status == EntryStatus.Uncertain) scaled.copy(status = EntryStatus.Ok) else scaled
+    }
+}
 
 /** One ingredient of a dish being changed: which entry, which ingredient, and the grams as typed. */
-data class PartEdit(val entryId: String, val index: Int, val grams: String)
+data class PartEdit(val entryId: String, val index: Int, val grams: String, val initialGrams: String = grams) {
+    /** Zero removes this ingredient's contribution, but the whole dish must still weigh something. */
+    fun preview(entry: Entry): Entry? {
+        val part = entry.parts.getOrNull(index) ?: return null
+        if (grams == initialGrams) return entry
+        val value = grams.replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..Dish.MAX_PART_GRAMS } ?: return null
+        if (value == part.grams) return entry
+        val parts = entry.parts.toMutableList().also { it[index] = part.copy(grams = value) }
+        val per100 = Dish.per100(parts) ?: return null
+        val sum = Dish.totals(parts)
+        return entry.copy(parts = parts, grams = Dish.grams(parts), per100 = per100,
+            kcal = sum.kcal, protein = sum.protein, fat = sum.fat, carbs = sum.carbs)
+    }
+}
 
 data class WeightSummary(val latestKg: Double, val trendKg: Double, val raw: List<Double>, val trend: List<Double>)
 
@@ -69,6 +131,7 @@ data class MainUiState(
     val goal: Int?,
     val totals: Totals,
     val feed: List<FeedItem>,
+    val conversation: List<FeedItem.ConversationItem> = emptyList(),
     val summaryExpanded: Boolean = false,
     /** What is on screen is this day's own content: false before it has been read and in the moment another day is opened. */
     val loaded: Boolean = true,
@@ -122,7 +185,25 @@ data class BaseChangeUi(val noteId: Long, val question: String, val busy: Boolea
 data class UndoUi(val entryId: String, val name: String)
 
 /** The day's food waiting for "записать" or "не записывать". */
-data class ConfirmUi(val entries: List<Entry>, val busy: Boolean = false)
+data class ConfirmUi(val entries: List<Entry>, val busy: Boolean = false, val valid: Boolean = true) {
+    val total = if (valid) entries.mealTotals() else null
+
+    fun preview(edit: EditState?, part: PartEdit?): ConfirmUi {
+        val next = entries.preview(edit, part) ?: return copy(valid = false)
+        return if (next === entries) this else copy(entries = next)
+    }
+}
+
+/** Only the group being edited previews a new portion. Null means the amount cannot be totalled yet. */
+private fun List<Entry>.preview(edit: EditState?, part: PartEdit?): List<Entry>? {
+    val id = edit?.entryId ?: part?.entryId ?: return this
+    val index = indexOfFirst { it.id == id }
+    if (index < 0) return this
+    val entry = this[index]
+    val next = if (edit != null) edit.preview(entry).takeIf { edit.valid } else part?.preview(entry)
+    if (next == null) return null
+    return if (next === entry) this else toMutableList().also { it[index] = next }
+}
 
 /** The user's own values for a proposed food, as typed. */
 data class ChoiceDraft(
@@ -185,53 +266,67 @@ internal fun buildState(
     capabilities: Capabilities = Capabilities(),
     loaded: Boolean = true,
 ): MainUiState {
-    val content = if (local.hidden.isEmpty()) dayContent else dayContent.copy(entries = dayContent.entries.filter { it.id !in local.hidden })
+    val content = when {
+        !loaded -> DayContent.Empty
+        local.hidden.isEmpty() -> dayContent
+        else -> dayContent.copy(entries = dayContent.entries.filter { it.id !in local.hidden })
+    }
     val trend = WeightTrend.compute(allWeights)
     val trendByDay = trend.associate { it.day to it.trend }
 
-    // A message anchors its replies: they sort at the message's time, right after it, entries before notes.
-    // Everything else sorts at its own time.
-    val pending = content.outbox.associateBy { it.id }
-    val messages = content.messages.associateBy { it.id } +
-        content.outbox.filter { o -> content.messages.none { it.id == o.id } }
-            .associate { it.id to Message(it.id, it.day, it.text, it.hasImage, it.createdAt) }
-
-    // what is still asked: on its own line of the feed, where it came up
-    val proposals = content.notes.filter { it.kind == NoteKind.Proposal && !it.resolved && it.choices.isNotEmpty() }.associate { n ->
+    // A swiped entry and its open controls disappear and return together during the undo window.
+    val active = content.notes.filter { !it.resolved && it.targetEntryId !in local.hidden }
+    val proposals = active.filter { it.kind == NoteKind.Proposal && it.choices.isNotEmpty() }.associate { n ->
         n.id to ProposalUi(
             noteId = n.id, question = n.text, choices = n.choices,
             custom = local.custom?.takeIf { local.customFor == n.id },
             busy = local.proposalBusy == n.id,
         )
     }
-    val changes = content.notes.filter { it.kind == NoteKind.BaseChange && !it.resolved }.associate { n ->
+    val changes = active.filter { it.kind == NoteKind.BaseChange }.associate { n ->
         n.id to BaseChangeUi(n.id, n.text, busy = local.baseChangeBusy == n.id)
     }
-    val question = content.notes.lastOrNull { it.kind == NoteKind.Question && !it.resolved }
+    val question = active.lastOrNull { it.kind == NoteKind.Question }
 
-    data class Row(val at: Instant, val anchor: String, val order: Int, val sub: String, val item: FeedItem)
+    val pending = content.outbox.associateBy { it.id }
+    val messages = content.messages.associateByTo(linkedMapOf()) { it.id }
+    for (o in content.outbox) messages.getOrPut(o.id) { Message(o.id, o.day, o.text, o.hasImage, o.createdAt) }
+    val meals = content.entries.groupBy { e -> e.mealId?.let { "m:$it" } ?: "e:${e.id}" }
+    val notes = content.notes.map { n -> FeedItem.NoteItem(n, proposals[n.id], changes[n.id], open = n.id == question?.id) }
+    // Only repeat the original text when there is no food to give an answer or question context.
+    val needsContext = notes.filter { it.result || it.open }.mapNotNullTo(hashSetOf()) { it.note.messageId }
+    data class Row(val at: Instant, val anchor: String, val order: Int, val item: FeedItem)
     val rows = buildList {
-        messages.values.forEach { add(Row(it.at, "m:${it.id}", 0, "", FeedItem.MessageItem(it, pending[it.id], local.thumbs[it.id]))) }
-        content.entries.forEach { e ->
-            val m = e.mealId?.let(messages::get)
-            val item = FeedItem.EntryItem(e)
-            add(if (m != null) Row(m.at, "m:${m.id}", 1, "%06d:%s".format(e.position, e.id), item) else Row(e.eatenAt, "e:${e.position}:${e.id}", 0, "", item))
+        messages.values.forEach { add(Row(it.at, "m:${it.id}", 0, FeedItem.MessageItem(it, pending[it.id], local.thumbs[it.id]))) }
+        for ((anchor, meal) in meals) {
+            val foods = meal.sortedWith(compareBy(Entry::position, Entry::id))
+            val first = foods.first()
+            val at = messages[first.mealId]?.at ?: first.eatenAt
+            val header = MealHeader(foods, local.thumbs[first.mealId])
+            foods.forEachIndexed { index, e ->
+                add(Row(at, anchor, 1, FeedItem.EntryItem(e, header.takeIf { index == 0 })))
+            }
         }
         content.weights.forEach {
-            add(Row(it.updatedAt, "w:${it.id}", 0, "", FeedItem.WeightItem(it, trendByDay[it.day], local.weightActionsId == it.id)))
+            add(Row(it.updatedAt, "w:${it.id}", 0, FeedItem.WeightItem(it, trendByDay[it.day], local.weightActionsId == it.id)))
         }
-        content.notes.forEach { n ->
-            val m = n.messageId?.let(messages::get)
-            val sub = "%020d:%020d".format(n.createdAt.toEpochMilli(), n.id)
-            val item = FeedItem.NoteItem(n, proposals[n.id], changes[n.id], open = n.id == question?.id)
-            add(if (m != null) Row(m.at, "m:${m.id}", 2, sub, item) else Row(n.createdAt, "n:$sub", 0, "", item))
+        notes.forEach { item ->
+            val m = messages[item.note.messageId]
+            add(Row(m?.at ?: item.note.createdAt, m?.let { "m:${it.id}" } ?: "n", 2, item))
         }
-    }.sortedWith(compareBy<Row>({ it.at }, { it.anchor }, { it.order }, { it.sub }))
+    }.sortedWith(compareBy(Row::at, Row::anchor, Row::order)).map { it.item }
+    val feed = rows.filter { item ->
+        when (item) {
+            is FeedItem.EntryItem, is FeedItem.WeightItem -> true
+            is FeedItem.MessageItem -> item.pending != null || (item.key !in meals && item.message.id in needsContext)
+            is FeedItem.NoteItem -> item.actionable || item.result
+        }
+    }
 
     // a food a question or an offer is about waits for its answer, not for "записать": recording it now would count it without numbers
-    val asked = content.notes.filter { !it.resolved && (it.kind == NoteKind.Question || it.kind == NoteKind.Proposal) }.mapNotNullTo(HashSet()) { it.targetEntryId }
+    val asked = active.filter { it.kind == NoteKind.Question || it.id in proposals }.mapNotNullTo(HashSet()) { it.targetEntryId }
     val waiting = content.entries.filter { it.pending && it.id !in asked }
-    val confirm = if (waiting.isEmpty()) null else ConfirmUi(waiting, busy = local.confirmBusy)
+    val confirm = if (waiting.isEmpty()) null else ConfirmUi(waiting, busy = local.confirmBusy).preview(local.editing, local.partEdit)
 
     val points = trend.takeLast(TREND_POINTS)
     return MainUiState(
@@ -240,7 +335,8 @@ internal fun buildState(
         goal = profile.calorieGoal,
         // food waiting for "записать" is shown, but not counted until it is confirmed
         totals = Totals.of(content.entries.filterNot { it.pending }),
-        feed = rows.map { it.item },
+        feed = feed,
+        conversation = rows.filterIsInstance<FeedItem.ConversationItem>(),
         summaryExpanded = local.summaryExpanded,
         loaded = loaded,
         weight = points.lastOrNull()?.let {

@@ -22,6 +22,8 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -259,7 +261,7 @@ class MainViewModel @Inject constructor(
     /** A tap on a food opens it; a tap on the open one folds it back, keeping what was changed. */
     override fun onEditStart(entryId: String) {
         val open = local.value.editing
-        if (open != null) onEditCommit()
+        closeEdits()
         if (open?.entryId == entryId) return
         val entry = uiState.value.feed.filterIsInstance<FeedItem.EntryItem>().firstOrNull { it.entry.id == entryId }?.entry ?: return
         update {
@@ -275,7 +277,7 @@ class MainViewModel @Inject constructor(
     }
 
     override fun onPartEditStart(entryId: String, index: Int) {
-        onPartCommit() // another ingredient was being changed: it is saved first
+        closeEdits()
         val entry = uiState.value.feed.filterIsInstance<FeedItem.EntryItem>().firstOrNull { it.entry.id == entryId }?.entry ?: return
         val part = entry.parts.getOrNull(index) ?: return
         update { it.copy(partEdit = PartEdit(entryId, index, formatGrams(part.grams)), editing = null, weightActionsId = null) }
@@ -284,17 +286,8 @@ class MainViewModel @Inject constructor(
     override fun onPartGrams(text: String) =
         update { s -> s.copy(partEdit = s.partEdit?.copy(grams = text.filter { c -> c.isDigit() || c == '.' || c == ',' })) }
 
-    /** Saves the ingredient being changed, if its grams are a number that differs from what was there. */
     override fun onPartCommit() {
-        val edit = local.value.partEdit ?: return
-        update { it.copy(partEdit = null) }
-        val entry = uiState.value.feed.filterIsInstance<FeedItem.EntryItem>().firstOrNull { it.entry.id == edit.entryId }?.entry ?: return
-        val grams = edit.grams.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it <= 5000 } ?: return
-        if (grams == entry.parts.getOrNull(edit.index)?.grams) return
-        viewModelScope.launch {
-            diary.updatePart(edit.entryId, edit.index, grams)
-            _effects.tryEmit(UiEffect.Confirm)
-        }
+        if (local.value.partEdit != null) saveEdit()
     }
 
     override fun onEditName(text: String) = update { s -> s.copy(editing = s.editing?.copy(name = text)) }
@@ -302,17 +295,58 @@ class MainViewModel @Inject constructor(
     override fun onEditGrams(text: String) =
         update { s -> s.copy(editing = s.editing?.copy(grams = text.filter { c -> c.isDigit() || c == '.' || c == ',' })) }
 
-    /** Folds the open food back, saving a changed name or amount. */
+    private fun onEditCancel() = update { it.copy(editing = null, partEdit = null) }
+
     override fun onEditCommit() {
-        val edit = local.value.editing ?: return
-        update { it.copy(editing = null) }
-        val entry = uiState.value.feed.filterIsInstance<FeedItem.EntryItem>().firstOrNull { it.entry.id == edit.entryId }?.entry
-        val grams = edit.grams.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it <= 5000 }
-        val changed = entry == null || (grams != null && grams != entry.grams) || (edit.name.isNotBlank() && edit.name.trim() != entry.name)
-        if (!changed) return
+        if (local.value.editing != null) saveEdit()
+    }
+
+    // A quick Done → Record must wait for the portion write, including its read/modify/write in Room.
+    private val saving = mutableMapOf<String, CompletableDeferred<Boolean>>()
+
+    private fun pendingWrite(s: Local): (suspend () -> Unit)? {
+        val edit = s.editing
+        val part = s.partEdit
+        val id = edit?.entryId ?: part?.entryId ?: return null
+        val entry = uiState.value.feed.firstNotNullOfOrNull { (it as? FeedItem.EntryItem)?.entry?.takeIf { e -> e.id == id } } ?: return null
+        if (edit != null) {
+            val next = edit.preview(entry)
+            if (next == entry) return null
+            return { diary.updateEntry(id, next.grams.takeIf { it != entry.grams }, next.name) }
+        }
+        val next = part?.preview(entry) ?: return null
+        if (next == entry) return null
+        return { diary.updatePart(id, part.index, next.parts[part.index].grams) }
+    }
+
+    private fun saveEdit() {
+        val s = local.value
+        val id = s.editing?.entryId ?: s.partEdit?.entryId ?: return
+        val write = pendingWrite(s)
+        onEditCancel()
+        if (write == null) return
+        val result = CompletableDeferred<Boolean>()
+        val previous = saving.put(id, result)
         viewModelScope.launch {
-            diary.updateEntry(edit.entryId, grams, edit.name)
-            _effects.tryEmit(UiEffect.Confirm)
+            var success = false
+            try {
+                previous?.await()
+                write()
+                success = true
+                _effects.tryEmit(UiEffect.Confirm)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                update {
+                    if (it.day == s.day && it.screen == Screen.Main && it.editing == null && it.partEdit == null && id !in it.hidden)
+                        it.copy(editing = s.editing, partEdit = s.partEdit)
+                    else it
+                }
+                showNotice(Texts.EDIT_FAILED)
+            } finally {
+                saving.remove(id, result)
+                result.complete(success)
+            }
         }
     }
 
@@ -458,12 +492,33 @@ class MainViewModel @Inject constructor(
     /** [record]: the waiting food is counted from now on; otherwise it is taken back. */
     override fun onConfirm(record: Boolean) {
         val c = uiState.value.confirm ?: return
-        if (local.value.confirmBusy) return
-        update { it.copy(confirmBusy = true, editing = null) }
+        val s = local.value
+        if (s.confirmBusy || s.day != uiState.value.day) return
+        val ids = c.entries.map { it.id }.filterNot { it in s.hidden }
+        if (ids.isEmpty()) return
+        val editingPending = (s.editing?.entryId ?: s.partEdit?.entryId) in ids
+        if (record && editingPending) {
+            if (s.editing?.valid == false) return
+            val part = s.partEdit
+            if (part != null && part.preview(c.entries.first { it.id == part.entryId }) == null) return
+        }
+        val write = if (editingPending && record) pendingWrite(s) else null
+        val inFlight = ids.mapNotNull(saving::get)
+        update { it.copy(confirmBusy = true) }
         viewModelScope.launch {
-            diary.recordPending(c.entries.map { it.id }, record)
-            update { it.copy(confirmBusy = false) }
-            if (record) _effects.tryEmit(UiEffect.Confirm)
+            try {
+                for (save in inFlight) if (!save.await() && record) return@launch
+                write?.invoke()
+                diary.recordPending(ids, record)
+                if (editingPending && local.value.editing == s.editing && local.value.partEdit == s.partEdit) onEditCancel()
+                if (record) _effects.tryEmit(UiEffect.Confirm)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                showNotice(Texts.EDIT_FAILED)
+            } finally {
+                update { it.copy(confirmBusy = false) }
+            }
         }
     }
 

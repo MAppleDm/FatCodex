@@ -248,6 +248,7 @@ class FoodAgentTest {
         assertTrue(env.db.foods().all().isEmpty())
         assertTrue(entries().isEmpty())
         assertEquals(listOf("Удалил из базы: казеин — 360 ккал · Б 80 · Ж 1,5 · У 8 на 100 г", "Удалил казеин из базы."), notes().map { it.text })
+        assertEquals(listOf("info", "info"), notes().map { it.kind })
     }
 
     @Test fun `the user's own numbers are saved as given, not as an estimate`() = runTest {
@@ -589,6 +590,7 @@ class FoodAgentTest {
         assertTrue(env.localDiary.answerBaseChange(ask.id, true).isSuccess)
         assertTrue(notes().first { it.id == ask.id }.resolved)
         assertEquals("Такого продукта уже нет в базе.", notes().last().text)
+        assertEquals("error", notes().last().kind)
     }
 
     @Test fun `a new food with the user's numbers is held back only after the web`() = runTest {
@@ -607,6 +609,7 @@ class FoodAgentTest {
         env.enqueue(200, """{"choices": [{"message": {"role": "assistant", "content": "В базе нет творога."}}]}""")
         say("что у меня в базе про творог")
         assertEquals(listOf("В базе нет творога."), notes().map { it.text })
+        assertEquals("reply", notes().single().kind)
     }
 
     // ---------- the conversation around it (no key) ----------

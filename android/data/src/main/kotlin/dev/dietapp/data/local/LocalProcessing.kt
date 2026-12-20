@@ -228,7 +228,10 @@ class LocalMessageProcessor(
                         createdAtMs = at++, messageId = row.id, payload = payload),
                 )
             }
-            parsed.notes.forEach { note("info", it) }
+            // Direct answers and warnings (e.g. unreadable receipt lines) are results in their own right.
+            // Keep base operations and their confirmations in history, independent of the language of the text.
+            val kind = if (parsed.changedBase || parsed.changes.isNotEmpty()) "info" else "reply"
+            parsed.notes.forEach { note(kind, it) }
             replies.forEach { (text, entry) -> note("info", text, entry) }
             proposed.forEach { (p, entry) ->
                 val text = p.question ?: t("Нашёл «${p.forItem}». Какие значения занести в базу?", "Found “${p.forItem}”. Which values go into your base?")
@@ -240,7 +243,7 @@ class LocalMessageProcessor(
             if (q != null) {
                 note("question", q, target, open = true)
             } else if (touched.isEmpty() && replies.isEmpty() && parsed.notes.isEmpty() && proposed.isEmpty() && parsed.changes.isEmpty()) {
-                note("info", NO_FOOD_NOTE)
+                note("reply", NO_FOOD_NOTE)
             }
             db.outbox().delete(row.id)
         }

@@ -15,6 +15,9 @@ import dev.dietapp.TODAY
 import dev.dietapp.Texts
 import dev.dietapp.coreui.AppTheme
 import dev.dietapp.data.domain.Message
+import dev.dietapp.data.domain.OutboxMessage
+import dev.dietapp.data.domain.OutboxState
+import dev.dietapp.entry
 import dev.dietapp.ui.main.FeedItem
 import dev.dietapp.ui.main.MainScreen
 import dev.dietapp.ui.main.MainViewModel
@@ -50,7 +53,7 @@ class ThumbnailFeedTest {
         return vm to vm.uiState
     }
 
-    private fun StateFlow<dev.dietapp.ui.main.MainUiState>.messages() = value.feed.filterIsInstance<FeedItem.MessageItem>()
+    private fun StateFlow<dev.dietapp.ui.main.MainUiState>.messages() = value.conversation.filterIsInstance<FeedItem.MessageItem>()
 
     @Test fun `a photo message carries its small picture`() = runTest {
         diary.thumbs["m1"] = PICTURE
@@ -95,6 +98,9 @@ class ThumbnailScreenTest {
     private val diary = FakeDiary()
 
     private fun show() {
+        diary.outbox.value = diary.messages.value.map {
+            OutboxMessage(it.id, it.text, it.hasImage, it.day, it.at, OutboxState.Queued, null, 0)
+        }
         val vm = MainViewModel(diary, FakeLocalSettings(), TEST_CLOCK)
         compose.setContent {
             AppTheme(darkTheme = false) {
@@ -110,6 +116,10 @@ class ThumbnailScreenTest {
         show()
         compose.onNodeWithTag("message-thumb", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(Texts.PHOTO).assertDoesNotExist()
+        diary.entries.value = listOf(entry("a").copy(mealId = "m1"), entry("b").copy(mealId = "m1"))
+        diary.outbox.value = emptyList()
+        compose.onNodeWithTag("message").assertDoesNotExist()
+        compose.onNodeWithTag("meal-thumb").assertIsDisplayed()
     }
 
     @Test fun `with words the picture is above them`() {

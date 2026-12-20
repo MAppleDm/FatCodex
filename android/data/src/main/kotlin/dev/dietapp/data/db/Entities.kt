@@ -80,15 +80,15 @@ data class NoteRow(
     val messageId: String? = null,
     /**
      * kind "proposal": the food options to choose from, as JSON (see ProposalCodec). kind "base_change": the change to
-     * the food base that waits for a yes, as JSON (see BaseChangeCodec). The other kinds: "question", "info", "error"
+     * the food base that waits for a yes, as JSON (see BaseChangeCodec). The other kinds: "question", "info", "reply", "error"
      * and "answer" (what the user picked, kept with the entry the question was about).
      */
     val payload: String? = null,
 )
 
 /**
- * What the user sent, kept after it has been processed: the feed reads like a conversation, each message
- * followed by what the app made of it. The outbox row with the same id is the message's delivery state.
+ * Original input kept for the day's conversation and the agent's context.
+ * The outbox row with the same id is the message's delivery state.
  */
 @Entity(tableName = "messages", indices = [Index("day")])
 data class MessageRow(

@@ -11,6 +11,8 @@ object CoreTexts {
     val f get() = t("Ж", "F")
     val c get() = t("У", "C")
     val grams get() = t("г", "g")
+    val unknown get() = t("КБЖУ неизвестны", "Nutrition unknown")
+    val pending get() = t("Не учтено", "Pending")
     val name get() = t("название", "name")
     val gramsHint get() = t("граммы", "grams")
     val delete get() = t("удалить", "delete")

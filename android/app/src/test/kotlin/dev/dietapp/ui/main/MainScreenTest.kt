@@ -4,6 +4,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
@@ -71,6 +74,7 @@ class MainScreenTest {
         compose.onNodeWithTag("entry").assertIsDisplayed().assertTextContains("гречка", substring = true)
         compose.onNodeWithTag("entry").assertTextContains("200 г", substring = true)
         compose.onNodeWithTag("entry").assertTextContains("184", substring = true)
+        compose.onNodeWithTag("entry").assertTextContains("Б 6,8 · Ж 1,2 · У 39,9")
         compose.onNodeWithTag("summary").assertTextContains("184 / $goal ккал")
         compose.onNodeWithTag("summary").assertTextContains("Б 7 · Ж 1 · У 40") // its own line: a long figure cannot break it apart
         compose.onNodeWithContentDescription(Texts.CD_SEND).assertDoesNotExist()
@@ -101,7 +105,7 @@ class MainScreenTest {
         compose.onNodeWithTag("entry").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor").assertIsDisplayed()
-        compose.onNodeWithTag("entry-facts", useUnmergedTree = true).assertTextContains("184 ккал", substring = true)
+        compose.onNodeWithTag("entry").assertTextContains("184 ккал", substring = true)
         compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasText("200")).performTextReplacement("150")
         compose.onNodeWithTag("entry").performClick()
         compose.waitForIdle()
@@ -358,7 +362,7 @@ class MainScreenTest {
         compose.onNodeWithTag("facts", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun `a recorded food has the time it was recorded under its numbers, a food still waiting has none`() {
+    @Test fun `a recorded meal has a time, a food still waiting has none`() {
         diary.entries.value = listOf(
             entry("e1", name = "гречка", at = "2026-09-30T05:15:00Z"),
             entry("e2", name = "борщ", at = "2026-09-30T09:40:00Z").copy(pending = true),
@@ -369,7 +373,7 @@ class MainScreenTest {
         times[0].assertTextEquals(Texts.clock(java.time.Instant.parse("2026-09-30T05:15:00Z")))
     }
 
-    @Test fun `the user's pick stays in the chat as their own message`() {
+    @Test fun `the user's pick is hidden in the diary`() {
         val at = { s: Int -> java.time.Instant.parse("2026-09-30T06:00:%02dZ".format(s)) }
         diary.entries.value = listOf(entry("e1", "колбаса любительская", kcal = 240.0).copy(mealId = "m1"))
         diary.messages.value = listOf(dev.dietapp.data.domain.Message("m1", TODAY, "бутерброд с колбасой", false, at(0)))
@@ -378,7 +382,51 @@ class MainScreenTest {
         )
         show()
         compose.onNodeWithTag("entry").assertIsDisplayed()
-        compose.onNodeWithTag("answer").assertIsDisplayed().assertTextContains("Мясновъ", substring = true)
+        compose.onNodeWithText("Мясновъ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("бутерброд с колбасой").assertDoesNotExist()
+    }
+
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h740dp-xhdpi")
+    @Test fun `editing the second food previews its meal without changing the recorded daily total`() {
+        diary.entries.value = listOf(
+            entry("a", "чай", kcal = 10.0).copy(mealId = "m", protein = 0.0, fat = 0.0, carbs = 2.5),
+            entry("b").copy(mealId = "m", position = 1),
+        )
+        show()
+        compose.onNodeWithTag("meal-total").assertTextEquals("Итого 194 ккал")
+        compose.onNodeWithTag("meal-macros").assertTextEquals("Б 6,8 · Ж 1,2 · У 42,4")
+        compose.onNodeWithText("гречка").performClick()
+        val grams = compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("entry-grams")))
+        grams.performTextReplacement("100")
+        compose.onNodeWithTag("meal-total").assertTextEquals("Итого 102 ккал")
+        compose.onNodeWithTag("meal-macros").assertTextEquals("Б 3,4 · Ж 0,6 · У 22,4")
+        compose.onNodeWithTag("summary").assertTextContains("194 / $goal ккал")
+        grams.performTextReplacement("0")
+        compose.onNodeWithTag("meal-total").assertDoesNotExist()
+        compose.onNodeWithTag("meal-macros").assertDoesNotExist()
+        grams.performTextReplacement("200")
+        compose.onNodeWithTag("meal-total").assertTextEquals("Итого 194 ккал")
+        compose.onNodeWithTag("meal-macros").assertTextEquals("Б 6,8 · Ж 1,2 · У 42,4")
+    }
+
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h740dp-xhdpi")
+    @Test fun `a meal has one time and one subtotal, and unknown values are never zeros`() {
+        val a = entry("a", kcal = 101.4).copy(mealId = "m")
+        val b = entry("b", "банан", kcal = 25.4, status = dev.dietapp.data.domain.EntryStatus.Uncertain).copy(mealId = "m", position = 1)
+        diary.entries.value = listOf(a, b)
+        show()
+        compose.onNodeWithTag("entry-time").assertIsDisplayed()
+        compose.onNodeWithTag("meal-total").assertTextEquals("Итого ~127 ккал")
+        compose.onNodeWithTag("meal-macros").assertTextEquals("Б 13,6 · Ж 2,4 · У 79,8")
+        compose.onNodeWithText("~25 ккал").assertIsDisplayed()
+        diary.entries.value = listOf(a, b.copy(fat = null))
+        compose.onNodeWithTag("meal-macros").assertTextEquals("Б 13,6 · Ж — · У 79,8")
+        diary.entries.value = listOf(a, b.copy(kcal = null, pending = true))
+        compose.onNodeWithTag("meal-total").assertDoesNotExist()
+        compose.onNodeWithTag("meal-macros").assertDoesNotExist()
+        compose.onNodeWithText("КБЖУ неизвестны").assertIsDisplayed()
+        compose.onNodeWithText("Не учтено").assertIsDisplayed()
+        compose.onNodeWithTag("summary").assertTextContains("101 / $goal ккал")
     }
 
     @Test fun `a food swiped to the right is offered back for a moment`() {

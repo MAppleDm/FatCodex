@@ -59,10 +59,11 @@ data class Entry(
 data class Weight(val id: String, val day: LocalDate, val kg: Double, val updatedAt: Instant)
 
 /**
+ * [Reply] is an answer for the user (including a failed recognition). [Info] is part of the conversation history.
  * [Answer]: what the user picked in a proposal, kept with the entry it was about. [BaseChange]: a change to the user's
  * food base the agent is not allowed to make before the user says yes ("Удалить «X» из базы?"); asked above the input.
  */
-enum class NoteKind { Question, Info, Error, Proposal, Answer, BaseChange }
+enum class NoteKind { Question, Info, Error, Proposal, Answer, BaseChange, Reply }
 
 /** A line from the app in the chat: a clarifying question or a notice. */
 data class Note(
@@ -94,7 +95,7 @@ data class FoodChoice(
     val parts: List<DishPart> = emptyList(),
 )
 
-/** Something the user sent: shown in the feed with what the app made of it right below. */
+/** Original input retained for the day's conversation, even after its results replace it in the diary. */
 data class Message(
     val id: String,
     val day: LocalDate,

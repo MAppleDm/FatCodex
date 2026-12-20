@@ -1,11 +1,13 @@
 package dev.dietapp.ui.main
 
+import androidx.compose.ui.layout.ContentScale
 import dev.dietapp.data.domain.Lang
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,18 +27,24 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
@@ -75,7 +83,6 @@ import dev.dietapp.coreui.NoteTone
 import dev.dietapp.coreui.MessageRow
 import dev.dietapp.coreui.ProgressLine
 import dev.dietapp.coreui.Sparkline
-import dev.dietapp.coreui.StatRow
 import dev.dietapp.coreui.TextAction
 import dev.dietapp.coreui.formatInt
 import dev.dietapp.coreui.formatKg
@@ -117,6 +124,12 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = LocalHapticFeedback.current
     val sound = LocalAddedSound.current
+    var conversationOpen by remember(state.day) { mutableStateOf(false) }
+    val openConversation = {
+        focus.clearFocus()
+        keyboard?.hide()
+        conversationOpen = true
+    }
     LaunchedEffect(effects) {
         effects.collect { effect ->
             when (effect) {
@@ -172,7 +185,7 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
                     modifier = Modifier.testTag("summary"),
                     // another day, or the first load, shows its numbers at once; only a change of this day's total is counted
                     resetKey = state.day to state.loaded,
-                ) { shownKcal -> SummaryDetails(state, shownKcal) }
+                ) { shownKcal -> SummaryDetails(state, shownKcal, openConversation) }
             }
             if (!coal) Hairline()
 
@@ -182,7 +195,7 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
 
             Feed(state, actions, Modifier.weight(1f))
 
-            // what the app asks is in the chat, where it asked it; above the input only "записать?" and the undo of a swipe
+            // Open questions stay next to the relevant foods. Confirmation and undo sit above the input.
             state.confirm?.let { ConfirmPanel(it, actions) }
             state.undo?.let { UndoBar(it, actions) }
             state.notice?.let { Text(it, style = AppTheme.type.secondary, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("notice")) }
@@ -206,11 +219,14 @@ fun MainScreen(state: MainUiState, actions: MainActions, effects: Flow<UiEffect>
                 onClose = actions::onCloseCamera,
             )
         }
+        if (conversationOpen && state.conversation.isNotEmpty()) {
+            ConversationSheet(state.conversation) { conversationOpen = false }
+        }
     }
 }
 
 @Composable
-private fun SummaryDetails(state: MainUiState, kcal: Int) {
+private fun SummaryDetails(state: MainUiState, kcal: Int, openConversation: () -> Unit) {
     // the macros are already the second line of the header; here only what the header does not say.
     // [kcal] is the header's count, so the line and "Осталось" move with the number above them.
     state.goal?.let { goal ->
@@ -235,6 +251,13 @@ private fun SummaryDetails(state: MainUiState, kcal: Int) {
         // several sessions of one kind are one line: "Тренировка ×4  120 мин"
         f.workouts.groupBy { it.kind }.forEach { (kind, sessions) ->
             DetailLine(Texts.workoutName(kind, sessions.size), "${sessions.sumOf { it.minutes }} ${Texts.MIN}")
+        }
+    }
+    if (state.conversation.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open-conversation").tap(onClick = openConversation)
+            .heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Texts.DAY_CONVERSATION, style = AppTheme.type.secondary.copy(fontWeight = FontWeight.SemiBold, color = AppTheme.colors.recorded), modifier = Modifier.weight(1f))
+            ForwardIcon(AppTheme.colors.recorded)
         }
     }
 }
@@ -275,14 +298,22 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
             // drawn over the row that took its place (seen on a device: the answered question over its answer).
             val animate = Modifier.animateItem(fadeInSpec = tween(120), placementSpec = tween(120), fadeOutSpec = null)
             when (item) {
-                is FeedItem.EntryItem -> EntryLine(item, state, actions, animate)
-                is FeedItem.WeightItem -> Column(animate) {
-                    StatRow(
-                        label = Texts.WEIGHT_LABEL,
-                        value = "${formatKg(item.weight.kg)} ${Texts.KG}",
-                        extra = item.trendKg?.let { "${Texts.TREND} ${formatKg(it)}" },
-                        onClick = { actions.onWeightTap(item.weight.id) },
-                    )
+                is FeedItem.EntryItem -> Column(animate) {
+                    item.header?.let { MealHeading(it, it.preview(state.editing, state.partEdit)) }
+                    EntryLine(item, state, actions, Modifier)
+                }
+                is FeedItem.WeightItem -> Column(
+                    animate.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(AppTheme.colors.surface),
+                ) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().tap { actions.onWeightTap(item.weight.id) }.heightIn(min = 44.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${Texts.WEIGHT}  ${formatKg(item.weight.kg)} ${Texts.KG}", modifier = Modifier.padding(end = 10.dp),
+                            style = AppTheme.type.mono.copy(fontWeight = FontWeight.Medium))
+                        item.trendKg?.let { Text("${Texts.TREND} ${formatKg(it)} ${Texts.KG}", style = AppTheme.type.monoSecondary) }
+                    }
                     if (item.actionsOpen) {
                         Row(Modifier.padding(horizontal = 8.dp)) {
                             Spacer(Modifier.weight(1f))
@@ -295,14 +326,8 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
                     val p = item.pending
                     val failed = p?.state == OutboxState.Failed
                     val step = p?.agent
-                    val thumb = remember(item.thumb) {
-                        item.thumb?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
-                    }
-                    MessageRow(
-                        // with its picture in the chat a photo needs no word for it
-                        text = listOfNotNull(Texts.PHOTO.takeIf { m.hasImage && thumb == null }, m.text).joinToString(" · "),
-                        thumbnail = thumb,
-                        thumbnailDescription = Texts.PHOTO,
+                    UserMessage(
+                        item = item,
                         status = when {
                             p == null -> null
                             failed -> null // the red line under the message says it
@@ -336,27 +361,14 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
                     }
                 }
                 is FeedItem.NoteItem -> when {
-                    // the user's pick sits on their side of the chat, like a message
-                    item.note.kind == NoteKind.Answer ->
-                        MessageRow(item.note.text, status = null, isError = false, modifier = animate.testTag("answer"), newTurn = false)
                     item.proposal != null -> ProposalCard(item.proposal, actions, animate)
                     item.baseChange != null -> BaseChangeCard(item.baseChange, actions, animate)
                     item.open -> QuestionCard(item.note.text, actions, animate)
                     else -> FeedNote(
                         text = item.note.text,
-                        tone = when (item.note.kind) {
-                            NoteKind.Question, NoteKind.Proposal, NoteKind.BaseChange -> NoteTone.Question
-                            NoteKind.Error -> NoteTone.Error
-                            NoteKind.Info, NoteKind.Answer -> NoteTone.Info
-                        },
-                        modifier = animate.testTag(
-                            when (item.note.kind) {
-                                NoteKind.Question -> "question"
-                                NoteKind.Proposal -> "proposal-note"
-                                else -> "note"
-                            },
-                        ),
-                        onClick = { actions.onNoteTap(item.note.id) },
+                        tone = if (item.note.kind == NoteKind.Error) NoteTone.Error else NoteTone.Info,
+                        modifier = animate.testTag("note"),
+                        onClick = if (item.note.kind == NoteKind.Error) ({ actions.onNoteTap(item.note.id) }) else null,
                     )
                 }
             }
@@ -365,45 +377,120 @@ private fun Feed(state: MainUiState, actions: MainActions, modifier: Modifier) {
 }
 
 @Composable
+private fun thumbnail(bytes: ByteArray?) = remember(bytes) {
+    bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+}
+
+@Composable
+private fun UserMessage(
+    item: FeedItem.MessageItem, modifier: Modifier = Modifier, status: String? = null,
+    isError: Boolean = false, progress: String? = null, onClick: (() -> Unit)? = null,
+) {
+    val thumb = thumbnail(item.thumb)
+    val m = item.message
+    MessageRow(
+        text = listOfNotNull(Texts.PHOTO.takeIf { m.hasImage && thumb == null }, m.text).joinToString(" · "),
+        thumbnail = thumb, thumbnailDescription = Texts.PHOTO, status = status, isError = isError,
+        progress = progress, onClick = onClick, modifier = modifier,
+    )
+}
+
+/** A read-only transcript. Live questions, retries and choices have a single set of controls in the diary. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationSheet(items: List<FeedItem.ConversationItem>, close: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = AppTheme.colors.background,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Texts.DAY_CONVERSATION, style = AppTheme.type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            TextAction(Texts.EDIT_DONE, close, Modifier.testTag("close-conversation"), color = AppTheme.colors.recorded)
+        }
+        LazyColumn(Modifier.testTag("conversation"), contentPadding = PaddingValues(vertical = 12.dp)) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is FeedItem.MessageItem -> UserMessage(item)
+                    is FeedItem.NoteItem -> when (item.note.kind) {
+                        NoteKind.Answer -> MessageRow(item.note.text, status = null, isError = false, newTurn = false)
+                        NoteKind.Question, NoteKind.Proposal, NoteKind.BaseChange -> FeedNote(item.note.text, NoteTone.Question)
+                        NoteKind.Error -> FeedNote(item.note.text, NoteTone.Error)
+                        NoteKind.Info, NoteKind.Reply -> FeedNote(item.note.text, NoteTone.Info)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MealHeading(header: MealHeader, total: MealTotals?) {
+    val t = AppTheme.type
+    val c = AppTheme.colors
+    val photo = thumbnail(header.thumb)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (photo != null) {
+            Image(photo, Texts.PHOTO, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).testTag("meal-thumb"),
+                contentScale = ContentScale.Crop)
+        }
+        header.time?.let {
+            Text(Texts.clock(it), style = t.mono.copy(color = c.time, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.testTag("entry-time"))
+        }
+        Hairline(Modifier.weight(1f))
+        total?.let {
+            Text("${Texts.MEAL_TOTAL} ${it.label()}", style = t.mono.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.testTag("meal-total"))
+        }
+    }
+    if (total != null) {
+        Text(
+            macros(total.protein, total.fat, total.carbs),
+            style = t.monoSecondary.copy(fontWeight = FontWeight.Medium, color = c.recorded),
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("meal-macros"),
+        )
+    }
+}
+
+@Composable
 private fun EntryLine(item: FeedItem.EntryItem, state: MainUiState, actions: MainActions, modifier: Modifier) {
     val e = item.entry
     val editing = state.editing
     if (editing?.entryId != e.id) {
+        val part = state.partEdit?.takeIf { it.entryId == e.id }
+        val shown = part?.preview(e) ?: e
         val open = e.parts.isNotEmpty() && e.id in state.expandedParts
         // a swipe to the right deletes the food; "вернуть" above the input brings it back for a few seconds
         SwipeToDelete(Texts.DELETE, { actions.onEntrySwipe(e.id) }, modifier) { Column {
             EntryRow(
                 name = e.name,
-                grams = e.grams,
-                kcal = e.kcal,
+                grams = shown.grams,
+                kcal = shown.kcal,
                 approximate = e.status == EntryStatus.Uncertain,
                 pending = e.pending,
-                time = Texts.clock(e.eatenAt),
+                macros = shown.kcal?.let { portionMacros(shown) },
                 expanded = if (e.parts.isEmpty()) null else open,
                 onToggle = { actions.onPartsToggle(e.id) },
                 onClick = { actions.onEditStart(e.id) },
                 modifier = Modifier.testTag("entry"),
             )
-            if (open) PartsList(e, state.partEdit?.takeIf { it.entryId == e.id }, actions)
+            if (open) PartsList(e, part, actions)
         } }
         return
     }
-    // the numbers follow the grams being typed, from the values per 100 g
-    val grams = editing.grams.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 } ?: e.grams
+    val shown = editing.preview(e)
     val p = e.per100
-    val kcal = if (p != null) p.kcal * grams / 100 else e.kcal
-    val approximate = e.status == EntryStatus.Uncertain
     EntryEditor(
         header = {
             EntryRow(
-                name = editing.name.ifBlank { e.name }, grams = grams, kcal = kcal, approximate = approximate, pending = e.pending,
+                name = shown.name, grams = shown.grams, kcal = shown.kcal, approximate = shown.status == EntryStatus.Uncertain,
+                macros = shown.kcal?.let { portionMacros(shown) }, pending = e.pending,
                 onClick = { actions.onEditStart(e.id) }, modifier = Modifier.testTag("entry"),
             )
-        },
-        facts = when {
-            p != null -> facts(p.kcal * grams / 100, p.protein * grams / 100, p.fat * grams / 100, p.carbs * grams / 100, approximate)
-            e.kcal != null -> facts(e.kcal!!, e.protein ?: 0.0, e.fat ?: 0.0, e.carbs ?: 0.0, approximate)
-            else -> null
         },
         source = when {
             p != null -> listOfNotNull(
@@ -454,11 +541,7 @@ private fun PartsList(e: Entry, edit: PartEdit?, actions: MainActions) {
     }
 }
 
-/**
- * Values the agent found for a food, in the chat where it offered them: one tap on an option puts it into the food base
- * and fills in the entry; "свой вариант" lets the user type their own; "пропустить" leaves it. Several can be open at once
- * (a receipt), each answered on its own. Once answered only the question stays, with the pick after it.
- */
+/** A receipt can have several proposals. Each leaves the feed when the user chooses a value or skips it. */
 @Composable
 private fun ProposalCard(p: ProposalUi, actions: MainActions, modifier: Modifier) {
     val t = AppTheme.type
@@ -536,7 +619,7 @@ private fun BaseChangeCard(b: BaseChangeUi, actions: MainActions, modifier: Modi
     }
 }
 
-/** The app's open question, in the chat: the next message is its answer, or "пропустить" closes it. */
+/** The next message answers the open question, or "пропустить" closes it. */
 @Composable
 private fun QuestionCard(text: String, actions: MainActions, modifier: Modifier) {
     AppBubble(modifier.testTag("question-open"), wide = true) {
@@ -561,17 +644,12 @@ private fun UndoBar(u: UndoUi, actions: MainActions) {
     }
 }
 
-/**
- * "Записать?" above the input, one line: the foods themselves are in the chat right above (grey, a tap opens one to
- * correct it), so here only what they come to. "записать" counts them, "не записывать" takes them back.
- */
+/** Pending foods and their combined energy, above the input. */
 @Composable
 private fun ConfirmPanel(c: ConfirmUi, actions: MainActions) {
     val t = AppTheme.type
     val colors = AppTheme.colors
     val shape = RoundedCornerShape(16.dp)
-    val known = c.entries.mapNotNull { it.kcal }
-    val approximate = c.entries.any { it.status == EntryStatus.Uncertain || it.kcal == null }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(shape)
             .background(colors.summary).border(1.dp, colors.border, shape).testTag("confirm")
@@ -579,11 +657,8 @@ private fun ConfirmPanel(c: ConfirmUi, actions: MainActions) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(Texts.CONFIRM_QUESTION, style = t.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            if (known.isNotEmpty()) {
-                Text(
-                    "${if (approximate) "~" else ""}${formatInt(known.sum())} ${Texts.KCAL}",
-                    style = t.mono.copy(color = colors.recorded),
-                )
+            c.total?.let {
+                Text(it.label(), style = t.mono.copy(color = colors.recorded), modifier = Modifier.testTag("confirm-total"))
             }
         }
         Text(
@@ -592,7 +667,7 @@ private fun ConfirmPanel(c: ConfirmUi, actions: MainActions) {
         )
         ChatActions {
             ChatAction(Texts.CONFIRM_DROP, { actions.onConfirm(false) }, "confirm-drop", enabled = !c.busy)
-            ChatAction(Texts.CONFIRM_RECORD, { actions.onConfirm(true) }, "confirm-record", primary = true, enabled = !c.busy)
+            ChatAction(Texts.CONFIRM_RECORD, { actions.onConfirm(true) }, "confirm-record", primary = true, enabled = !c.busy && c.valid)
         }
     }
 }
@@ -617,12 +692,14 @@ private fun ChatAction(text: String, onClick: () -> Unit, tag: String, primary: 
     }
 }
 
-/** "316 ккал · Б 11,6 · Ж 1,8 · У 61,8" */
-private fun facts(kcal: Double, protein: Double, fat: Double, carbs: Double, approximate: Boolean): String =
-    "${if (approximate) "~" else ""}${formatInt(kcal)} ${Texts.KCAL} · ${Texts.P} ${num1(protein)} · ${Texts.F} ${num1(fat)} · ${Texts.C} ${num1(carbs)}"
+private fun MealTotals.label() = "${if (approximate) "~" else ""}${formatInt(kcal)} ${Texts.KCAL}"
 
-/** One decimal at most, none when it is whole: "11,6", "2". */
-private fun num1(v: Double?): String = num(Math.round((v ?: 0.0) * 10) / 10.0)
+private fun portionMacros(entry: Entry) = macros(entry.protein, entry.fat, entry.carbs)
+
+private fun macros(protein: Double?, fat: Double?, carbs: Double?): String {
+    fun amount(v: Double?) = v?.let { num(Math.round(it * 10) / 10.0) } ?: "—"
+    return "${Texts.P} ${amount(protein)} · ${Texts.F} ${amount(fat)} · ${Texts.C} ${amount(carbs)}"
+}
 
 @Composable
 private fun OwnNumber(label: String, value: String, tag: String, modifier: Modifier, onChange: (String) -> Unit) {

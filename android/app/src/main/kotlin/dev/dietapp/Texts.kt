@@ -55,7 +55,10 @@ object Texts {
     val EMPTY_HINT get() = t("Например, «овсянка 60 г, банан».", "Try “oatmeal 60 g, a banana”.")
 
     // feed
-    val WEIGHT_LABEL get() = t("вес", "weight")
+    val DAY_CONVERSATION get() = t("Переписка за день", "Day’s conversation")
+    val EDIT_FAILED get() = t("Не удалось сохранить изменения. Попробуй ещё раз.", "Couldn’t save changes. Try again.")
+    val EDIT_DONE get() = t("Готово", "Done")
+    val MEAL_TOTAL get() = t("Итого", "Total")
     val TREND get() = t("тренд", "trend")
     val DELETE get() = t("удалить", "delete")
     val CANCEL get() = t("отмена", "cancel")
