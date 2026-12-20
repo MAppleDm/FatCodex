@@ -185,6 +185,18 @@ class ScreenshotTest {
         return buildState(Local(day = TODAY, today = TODAY, summaryExpanded = expanded, editing = editing), content, weights, Profile("me@example.com", 1900))
     }
 
+    @Test fun mainResultsPaper() = shot("main_results_paper", dark = false) {
+        MainScreen(sampleState(withExtras = false), Noop, emptyFlow())
+    }
+
+    @Test fun mainResultsCoal() = shot("main_results_coal", dark = true) {
+        MainScreen(sampleState(withExtras = false), Noop, emptyFlow())
+    }
+
+    @Test fun mainResultsMatcha() = shot("main_results_matcha", dark = false, appearance = AppAppearance.Matcha) {
+        MainScreen(sampleState(withExtras = false), Noop, emptyFlow())
+    }
+
     @Test fun mainLight() = shot("main_light", dark = false) { MainScreen(sampleState(), Noop, emptyFlow()) }
 
     @Test fun mainDark() = shot("main_dark", dark = true) { MainScreen(sampleState(), Noop, emptyFlow()) }
@@ -221,10 +233,7 @@ class ScreenshotTest {
         MainScreen(sampleState(editing = EditState("3", "куриная грудка", "150")), Noop, emptyFlow())
     }
 
-    /**
-     * A day as a chat: pasta recorded at once (green), sausages recorded after the user picked their values (the
-     * question, the pick and what was added stay in the chat), borscht waiting for "записать" (grey, the panel above the input).
-     */
+    /** Pasta and sausages are recorded, the resolved proposal is in history and borscht still awaits confirmation. */
     private fun chatContent(english: Boolean = false): DayContent {
         val t = { s: String -> Instant.parse("2026-09-30T12:$s:00Z") }
         fun l(ru: String, en: String) = if (english) en else ru
@@ -687,7 +696,15 @@ class ScreenshotTest {
         }
         val at = { h: Int, m: Int -> Instant.parse("2026-09-30T%02d:%02d:00Z".format(h, m)) }
         val content = DayContent(
-            entries = emptyList(), outbox = emptyList(), notes = emptyList(), weights = emptyList(),
+            entries = listOf(
+                entry("b", "банан", 120.0, 107.0, at = at(8, 5).toString(), protein = 1.3, fat = 0.4, carbs = 27.4)
+                    .copy(mealId = "p1"),
+                borschtEntry().copy(mealId = "p2", eatenAt = at(13, 10)),
+                entry("tea", "чай", 200.0, 0.0, at = at(13, 10).toString(), protein = 0.0, fat = 0.0, carbs = 0.0)
+                    .copy(mealId = "p2", position = 1),
+                entry("g", at = at(14, 0).toString()).copy(mealId = "p3"),
+            ),
+            outbox = emptyList(), notes = emptyList(), weights = emptyList(),
             messages = listOf(
                 Message("p1", TODAY, null, true, at(8, 5)),
                 Message("p2", TODAY, "обед в кафе", true, at(13, 10)),

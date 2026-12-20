@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -242,64 +244,59 @@ fun DetailLine(label: String, value: String, modifier: Modifier = Modifier, valu
 
 // ---------- feed rows ----------
 
-/**
- * One food in the feed. Recorded food (counted in the day) is tinted green, with the time it was recorded in orange under its name;
- * food still waiting for the user's "записать" is grey, not counted, and has no time yet.
- */
+/** Nutrition for the portion. A long name or larger text can wrap without pushing energy off the right edge. */
 @Composable
 fun EntryRow(
     name: String,
     grams: Double,
     kcal: Double?,
+    macros: String?,
     modifier: Modifier = Modifier,
     approximate: Boolean = false,
     pending: Boolean = false,
-    /** When it was recorded, "08:15": small and orange, at the left under the name. Only a recorded food has it. */
-    time: String? = null,
     /** A dish: null for a plain food, otherwise whether its ingredients are shown; a chevron after the name opens them. */
     expanded: Boolean? = null,
     onToggle: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val t = AppTheme.type
-    val color = if (pending) AppTheme.colors.secondary else AppTheme.colors.recorded
-    val kcalText = when {
-        kcal == null -> "—"
-        approximate -> "~" + formatInt(kcal)
-        else -> formatInt(kcal)
-    }
-    Column(modifier.fillMaxWidth().tap(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // the chevron sits right after the name, so that the numbers stay in their column with and without it
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = t.body.copy(color = color), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (expanded != null) {
-                    Box(
-                        Modifier.size(36.dp).tap(onClick = onToggle)
-                            .semantics { contentDescription = CoreTexts.parts; role = Role.Button }.testTag("parts-toggle"),
-                        contentAlignment = Alignment.Center,
-                    ) { ChevronIcon(AppTheme.colors.secondary, up = expanded) }
+    val c = AppTheme.colors
+    val meta = t.monoSecondary.copy(fontSize = 13.sp, lineHeight = 18.sp)
+    Row(
+        modifier.fillMaxWidth().tap(onClick = onClick).padding(start = 16.dp, end = if (expanded == null) 16.dp else 4.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(name, style = t.body.copy(color = if (pending) c.secondary else c.foreground, fontWeight = FontWeight.Medium),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (kcal != null) {
+                    val energy = buildAnnotatedString {
+                        if (approximate) append("~")
+                        append(formatInt(kcal))
+                        withStyle(SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)) { append(" ${CoreTexts.kcal}") }
+                    }
+                    Text(energy, style = t.mono.copy(color = if (pending) c.secondary else c.recorded,
+                        fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold))
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Text("${formatGrams(grams)} ${CoreTexts.grams}", style = t.monoSecondary)
-            Text(kcalText, style = t.mono.copy(color = color), textAlign = TextAlign.End, modifier = Modifier.width(60.dp))
+            FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("${formatGrams(grams)} ${CoreTexts.grams}", style = meta.copy(fontWeight = FontWeight.Medium))
+                Text(macros ?: CoreTexts.unknown, style = meta, modifier = Modifier.testTag("entry-macros"))
+                if (pending) Text(CoreTexts.pending, style = meta.copy(color = c.time))
+            }
         }
-        if (time != null && !pending) {
-            Text(
-                time, style = t.monoSecondary.copy(fontSize = 12.sp, lineHeight = 16.sp, color = AppTheme.colors.time),
-                modifier = Modifier.testTag("entry-time"),
-            )
+        if (expanded != null) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).tap(onClick = onToggle)
+                    .semantics { contentDescription = CoreTexts.parts; role = Role.Button }.testTag("parts-toggle"),
+                contentAlignment = Alignment.Center,
+            ) { ChevronIcon(c.secondary, up = expanded) }
         }
     }
 }
 
-/**
- * An opened food. [header] is its row as in the feed (a tap on it folds the food back), then what this portion holds
- * ([facts]: "316 ккал · Б 12 · Ж 2 · У 62"), where the numbers come from ([source]), the amount and the name to
- * correct, and the conversation about it ([history]). No fill of its own: on an OLED screen it is as black as the
- * rest, set apart by hairlines.
- */
+/** The header previews this portion, followed by its source and editable fields. */
 @Composable
 fun EntryEditor(
     name: String,
@@ -310,15 +307,12 @@ fun EntryEditor(
     onDelete: () -> Unit,
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    facts: String? = null,
     source: String? = null,
-    history: @Composable ColumnScope.() -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth()) {
         Hairline()
         header()
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            if (facts != null) Text(facts, style = AppTheme.type.body, modifier = Modifier.testTag("entry-facts"))
             if (source != null) Text(source, style = AppTheme.type.caption, modifier = Modifier.padding(top = 2.dp))
             UnderlineField(name, onName, placeholder = CoreTexts.name, imeAction = ImeAction.Next)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -330,7 +324,6 @@ fun EntryEditor(
                 Spacer(Modifier.weight(1f))
                 TextAction(CoreTexts.delete, onDelete, Modifier.testTag("entry-delete"), color = AppTheme.colors.error)
             }
-            history()
         }
         Hairline()
     }

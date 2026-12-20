@@ -32,6 +32,8 @@ data class ParseResult(
     val proposals: List<Proposal> = emptyList(),
     /** Changes to the user's food base the agent wants to make but may not before the user says yes. */
     val changes: List<BaseChange> = emptyList(),
+    /** A tool already wrote to the base. Its receipt and the model's accompanying confirmation stay together. */
+    val changedBase: Boolean = false,
 )
 
 /** "Which of these values should go into your base for [forItem]?" */

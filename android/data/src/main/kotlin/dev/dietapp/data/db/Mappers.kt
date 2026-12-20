@@ -115,6 +115,7 @@ fun NoteRow.toDomain() = Note(
         "proposal" -> NoteKind.Proposal
         "answer" -> NoteKind.Answer
         "base_change" -> NoteKind.BaseChange
+        "reply" -> NoteKind.Reply
         else -> NoteKind.Info
     },
     text = text,

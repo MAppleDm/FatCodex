@@ -229,6 +229,7 @@ class ModelParser(
             userMessage(request),
         )
         val notes = ArrayList<String>()
+        var changedBase = false
         val proposals = LinkedHashMap<String, Proposal>() // one per item: a later proposal for the same item replaces it
         val changes = ArrayList<BaseChange>()
         var newFrom = 1 // the messages this round adds to the conversation: only those are written to the journal
@@ -244,7 +245,7 @@ class ModelParser(
             val message = (answer["choices"] as? JsonArray)?.firstOrNull()?.jsonObject?.get("message") as? JsonObject
                 ?: throw ModelFailure.BadOutput("no choices")
             val calls = (message["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            if (calls.isEmpty()) return proseAnswer(answer, message, request, notes, changes)
+            if (calls.isEmpty()) return proseAnswer(answer, message, request, notes, changes).copy(changedBase = changedBase)
 
             messages += buildJsonObject {
                 put("role", "assistant")
@@ -267,6 +268,7 @@ class ModelParser(
                     stepOf(name, args)?.let(request.onStep)
                     val outcome = tools.call(name, args)
                     outcome.note?.let { note ->
+                        if (name == "save_food" || name == "delete_food") changedBase = true
                         notes += note
                         trace.log("model", "$name: $note") // what the agent changed, with the numbers, for the journal too
                     }
@@ -283,7 +285,7 @@ class ModelParser(
             recorded?.let { items ->
                 return try {
                     Normalizer.fromRaw(items, request.context.entries, threshold)
-                        .copy(notes = notes, proposals = proposals.values.toList(), changes = changes).also { r ->
+                        .copy(notes = notes, proposals = proposals.values.toList(), changes = changes, changedBase = changedBase).also { r ->
                         trace.log("model", "done in ${step + 1} round(s): " + r.items.joinToString("; ") {
                             "${it.action.name.lowercase()} ${it.name} ${it.grams} g" + (it.foodId?.let { id -> " [$id]" } ?: "")
                         }.ifEmpty { "no items" } + (r.clarifyQuestion?.let { "; question: $it" } ?: "") +

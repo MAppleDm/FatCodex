@@ -117,7 +117,7 @@ class DiaryRepositoryImpl @Inject constructor(
         }
         val body = text?.trim()?.takeIf { it.isNotEmpty() }
         db.withTransaction {
-            // the message stays in the feed after it has been processed; the outbox row is its delivery state
+            // The conversation retains the original input. The outbox row tracks delivery.
             db.messages().upsert(
                 MessageRow(id = id, day = day.toString(), text = body, hasImage = image != null, source = kind,
                     atMs = eatenAt.toInstant().toEpochMilli(), createdAtMs = clock.millis(), aboutEntryId = question?.targetEntryId),
@@ -285,16 +285,16 @@ class DiaryRepositoryImpl @Inject constructor(
         val note = db.notes().get(noteId)?.takeIf { !it.resolved && it.kind == "base_change" }
             ?: throw AppError(t("Этот вопрос уже неактуален.", "This question has already been answered."), "stale")
         val change = BaseChangeCodec.decode(note.payload)
-        val line = when {
-            change == null -> t("Не удалось прочитать изменение, ничего не изменил.", "Could not read the change; nothing was changed.")
-            !apply -> t("Оставил как есть: ", "Left as it is: ") + change.name
+        val (kind, line) = when {
+            change == null -> "error" to t("Не удалось прочитать изменение, ничего не изменил.", "Could not read the change; nothing was changed.")
+            !apply -> "info" to (t("Оставил как есть: ", "Left as it is: ") + change.name)
             // the food may be gone or renamed since the question was asked: say so instead of failing, the question is moot
-            else -> try { FoodTools.applyChange(foods, change).line } catch (e: AppError) { e.message ?: change.name }
+            else -> try { "info" to FoodTools.applyChange(foods, change).line } catch (e: AppError) { "error" to (e.message ?: change.name) }
         }
         db.withTransaction {
             db.notes().resolve(noteId)
             db.notes().insert(
-                NoteRow(day = note.day, kind = "info", text = line, targetEntryId = null, resolved = true,
+                NoteRow(day = note.day, kind = kind, text = line, targetEntryId = null, resolved = true,
                     createdAtMs = clock.millis(), messageId = note.messageId),
             )
         }

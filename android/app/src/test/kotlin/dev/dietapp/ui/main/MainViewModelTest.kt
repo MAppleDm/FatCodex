@@ -79,7 +79,7 @@ class MainViewModelTest {
         val (_, state) = viewModel()
         diary.entries.value = listOf(entry("late", at = "2026-09-30T05:00:00Z"), entry("early", at = "2026-09-30T04:00:00Z"))
         diary.outbox.value = listOf(outboxMessage("p"))                                     // 06:00
-        diary.notes.value = listOf(Note(1, TODAY, NoteKind.Info, "Нет связи с моделью.", null, Instant.parse("2026-09-30T06:30:00Z")))
+        diary.notes.value = listOf(Note(1, TODAY, NoteKind.Error, "Нет связи с моделью.", null, Instant.parse("2026-09-30T06:30:00Z")))
         diary.addWeight(TODAY, 82.4, Instant.parse("2026-09-30T04:30:00Z"))
         assertEquals(listOf("e:early", "w:w1", "e:late", "m:p", "n:1"), state.value.feed.map { it.key })
     }
@@ -131,8 +131,8 @@ class MainViewModelTest {
         vm.onProposalPick(5, 0)
         assertEquals(5L to found[0], diary.accepted.single())
         assertNull(state.value.proposal)
-        val line = state.value.feed.filterIsInstance<FeedItem.NoteItem>().single { it.note.id == 5L }
-        assertNull("the answered question stays in the chat, without its options", line.proposal)
+        assertTrue(state.value.feed.isEmpty())
+        assertNull(state.value.conversation.filterIsInstance<FeedItem.NoteItem>().single().proposal)
     }
 
     @Test fun `own values start from the first option and are sent as the user's`() = runTest {
@@ -159,7 +159,7 @@ class MainViewModelTest {
         assertTrue(diary.dismissedNotes.isEmpty())
     }
 
-    @Test fun `skipping closes the proposal but keeps it in the chat`() = runTest {
+    @Test fun `skipping moves the proposal to history`() = runTest {
         val (vm, state) = viewModel()
         diary.notes.value = listOf(proposalNote())
         vm.onProposalSkip(5)
@@ -167,6 +167,8 @@ class MainViewModelTest {
         assertTrue(diary.dismissedNotes.isEmpty())
         assertNull(state.value.proposal)
         assertTrue(diary.accepted.isEmpty())
+        assertTrue(state.value.feed.isEmpty())
+        assertEquals("n:5", state.value.conversation.single().key)
     }
 
     // ---------- a change to the food base that waits for a yes ----------
@@ -215,11 +217,12 @@ class MainViewModelTest {
         assertEquals("the food the proposal is about waits for the pick, not for записать", listOf("e3"), state.value.confirm!!.entries.map { it.id })
     }
 
-    @Test fun `an answered change stays in the chat as a line`() = runTest {
+    @Test fun `an answered change stays only in the conversation`() = runTest {
         val (_, state) = viewModel()
         diary.notes.value = listOf(baseChangeNote(resolved = true))
         assertNull(state.value.baseChange)
-        val line = state.value.feed.filterIsInstance<FeedItem.NoteItem>().single()
+        assertTrue(state.value.feed.isEmpty())
+        val line = state.value.conversation.filterIsInstance<FeedItem.NoteItem>().single()
         assertNull(line.baseChange)
     }
 
@@ -263,7 +266,7 @@ class MainViewModelTest {
         assertEquals(listOf("e2"), state.value.feed.filterIsInstance<FeedItem.EntryItem>().map { it.entry.id })
     }
 
-    @Test fun `the whole conversation about a food stays in the chat, in the order it happened`() = runTest {
+    @Test fun `a resolved exchange leaves only the food in the diary and keeps the conversation intact`() = runTest {
         val (_, state) = viewModel()
         val at = { s: Int -> Instant.parse("2026-09-30T06:00:%02dZ".format(s)) }
         diary.entries.value = listOf(entry("e1", "колбаса любительская", kcal = 240.0).copy(mealId = "m1"))
@@ -278,11 +281,10 @@ class MainViewModelTest {
             Note(3, TODAY, NoteKind.Answer, "Колбаса любительская Мясновъ · health-diet.ru", "e1", at(5), "m2", resolved = true),
             Note(4, TODAY, NoteKind.Info, "Исправил: колбаса любительская — 80 г", "e1", at(6), "m2", resolved = true),
         )
-        assertEquals(
-            listOf("m:m1", "e:e1", "n:1", "m:m2", "n:2", "n:3", "n:4"),
-            state.value.feed.map { it.key },
-        )
-        assertTrue("nothing is still asked", state.value.feed.filterIsInstance<FeedItem.NoteItem>().all { it.proposal == null && !it.open })
+        assertEquals(listOf("e:e1"), state.value.feed.map { it.key })
+        assertEquals(listOf("m:m1", "n:1", "m:m2", "n:2", "n:3", "n:4"), state.value.conversation.map { it.key })
+        assertNull(state.value.question)
+        assertNull(state.value.proposal)
     }
 
     @Test fun `an open question is asked in the chat, and its answer shows after it`() = runTest {
@@ -325,12 +327,12 @@ class MainViewModelTest {
         assertNull(state.value.confirm)
     }
 
-    @Test fun `an open proposal sits under the message it answers`() = runTest {
+    @Test fun `an open proposal sits under its food without repeating the request`() = runTest {
         val (_, state) = viewModel()
         diary.entries.value = listOf(entry("e1", kcal = null).copy(mealId = "m1", pending = true))
         diary.messages.value = listOf(dev.dietapp.data.domain.Message("m1", TODAY, "сосиски ремит", false, Instant.parse("2026-09-30T05:59:00Z")))
         diary.notes.value = listOf(proposalNote())
-        assertEquals(listOf("m:m1", "e:e1", "n:5"), state.value.feed.map { it.key })
+        assertEquals(listOf("e:e1", "n:5"), state.value.feed.map { it.key })
         assertTrue(state.value.proposal != null)
     }
 
@@ -343,14 +345,14 @@ class MainViewModelTest {
         assertFalse(state.value.proposal!!.busy)
     }
 
-    // ---------- the feed as a conversation ----------
+    // ---------- meal groups and conversation history ----------
 
     private fun message(id: String, text: String, at: String) = dev.dietapp.data.domain.Message(id, TODAY, text, false, Instant.parse(at))
 
     private fun note(id: Long, text: String, at: String, messageId: String?, kind: NoteKind = NoteKind.Info) =
         Note(id, TODAY, kind, text, null, Instant.parse(at), messageId)
 
-    @Test fun `each message is followed by its own answer, never mixed with the next one`() = runTest {
+    @Test fun `a corrected meal stays in its original order and no receipts follow it`() = runTest {
         val (_, state) = viewModel()
         diary.messages.value = listOf(
             message("m1", "казеиновый протеин 30 грамм с водой", "2026-09-30T05:00:00Z"),
@@ -365,28 +367,65 @@ class MainViewModelTest {
             note(1, "Добавил в базу: казеиновый протеин", "2026-09-30T05:00:04Z", "m1"),
             note(2, "Исправил: казеиновый протеин — 40 г", "2026-09-30T05:10:03Z", "m2"),
         )
-        assertEquals(
-            listOf("m:m1", "e:casein", "e:water", "n:1", "m:m2", "n:2"),
-            state.value.feed.map { it.key },
-        )
+        assertEquals(listOf("e:casein", "e:water"), state.value.feed.map { it.key })
+        assertEquals(listOf("m:m1", "n:1", "m:m2", "n:2"), state.value.conversation.map { it.key })
+    }
+
+    @Test fun `the subtotal includes all portions once and disappears for incomplete or single meals`() = runTest {
+        val (vm, state) = viewModel()
+        val a = entry("a", kcal = 12.3).copy(mealId = "m", protein = 0.14, fat = null, carbs = 0.0)
+        val b = entry("b", kcal = 32.3, status = EntryStatus.Uncertain).copy(mealId = "m", position = 1, protein = 0.14)
+        val other = entry("c", kcal = 90.0).copy(mealId = "other")
+        fun foods() = state.value.feed.filterIsInstance<FeedItem.EntryItem>()
+        diary.entries.value = listOf(other, b, a)
+        assertEquals(listOf("a", "b", "c"), foods().map { it.entry.id })
+        val total = foods().first().header!!.total!!
+        assertEquals(44.6, total.kcal, 1e-9)
+        assertEquals(0.28, total.protein!!, 1e-9)
+        assertNull(total.fat)
+        assertEquals(b.carbs, total.carbs)
+        assertTrue(total.approximate)
+        assertNull(foods()[1].header)
+        assertNull(foods().last().header!!.total)
+        assertEquals(134.6, state.value.totals.kcal, 1e-9)
+        vm.onEntrySwipe("a")
+        assertEquals("b", foods().first().entry.id)
+        assertNull(foods().first().header!!.total)
+        vm.onUndo()
+        assertEquals(total, foods().first().header!!.total)
+        diary.entries.value = listOf(a, b.copy(pending = true))
+        assertNull(foods().first().header!!.total)
+        assertEquals(12.3, state.value.totals.kcal, 1e-9)
+        diary.entries.value = listOf(a, b.copy(kcal = null))
+        assertNull(foods().first().header!!.total)
+    }
+
+    @Test fun `dropping a pending meal leaves no input or service message in the feed`() = runTest {
+        val (vm, state) = viewModel()
+        diary.messages.value = listOf(message("m1", "сэндвич", "2026-09-30T06:00:00Z"))
+        diary.entries.value = listOf(entry("a").copy(mealId = "m1", pending = true))
+        diary.notes.value = listOf(note(1, "Added to the base: sandwich", "2026-09-30T06:00:10Z", "m1"))
+        vm.onConfirm(false)
+        assertTrue(state.value.isEmpty)
+        assertEquals(2, state.value.conversation.size)
     }
 
     @Test fun `an answer that takes long still sits under its message, not after later things`() = runTest {
         val (_, state) = viewModel()
         diary.messages.value = listOf(message("m1", "суп", "2026-09-30T05:00:00Z"))
         diary.addWeight(TODAY, 82.4, Instant.parse("2026-09-30T05:01:00Z"))
-        diary.notes.value = listOf(note(1, "Не нашёл в сообщении еды.", "2026-09-30T05:02:00Z", "m1", NoteKind.Info))
+        diary.notes.value = listOf(note(1, "Не нашёл в сообщении еды.", "2026-09-30T05:02:00Z", "m1", NoteKind.Reply))
         assertEquals(listOf("m:m1", "n:1", "w:w1"), state.value.feed.map { it.key })
     }
 
-    @Test fun `a waiting message shows its status, a processed one does not`() = runTest {
+    @Test fun `only a waiting message stays visible after processing`() = runTest {
         val (_, state) = viewModel()
         diary.messages.value = listOf(message("p", "суп", "2026-09-30T06:00:00Z"), message("done", "банан", "2026-09-30T05:00:00Z"))
         diary.outbox.value = listOf(outboxMessage("p"))
         val items = state.value.feed.filterIsInstance<FeedItem.MessageItem>()
-        assertEquals(listOf("done", "p"), items.map { it.message.id })
-        assertNull(items[0].pending)
-        assertEquals(OutboxState.Queued, items[1].pending!!.state)
+        assertEquals("p", items.single().message.id)
+        assertEquals(OutboxState.Queued, items.single().pending!!.state)
+        assertEquals(listOf("m:done", "m:p"), state.value.conversation.map { it.key })
     }
 
     @Test fun `weight trend and sparkline come from all weigh-ins, not just today's`() = runTest {
@@ -757,6 +796,93 @@ class MainViewModelTest {
         assertNull(state.value.editing)
     }
 
+    @Test fun `a change to grams only updates the preview before confirmation`() = runTest {
+        val (vm, state) = viewModel()
+        diary.entries.value = listOf(entry("a").copy(pending = true), entry("b", kcal = 40.0))
+        vm.onEditStart("a")
+        vm.onEditGrams("125,5")
+        assertEquals(40.0, state.value.totals.kcal, 0.0)
+        assertEquals(115.5, state.value.confirm!!.entries.single().kcal!!, 0.001)
+        vm.onEditGrams("0")
+        vm.onConfirm(true)
+        assertTrue(diary.recorded.isEmpty())
+        assertFalse(state.value.confirm!!.valid)
+        vm.onEditGrams("150")
+        vm.onConfirm(true)
+        assertNull(state.value.editing)
+        assertEquals(Triple("a", 150.0, "гречка"), diary.updates.single())
+    }
+
+    @Test fun `record waits for an in-flight portion change and repeated taps do not duplicate it`() = runTest {
+        val (vm, state) = viewModel()
+        diary.entries.value = waiting()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        diary.beforeUpdate = { gate.await() }
+        vm.onEditStart("e1")
+        vm.onEditGrams("125")
+        vm.onEditCommit()
+        vm.onConfirm(true)
+        vm.onConfirm(true)
+        assertTrue(state.value.confirm!!.busy)
+        assertTrue(diary.recorded.isEmpty())
+        gate.complete(Unit)
+        assertEquals(125.0, diary.updates.single().second!!, 0.0)
+        assertEquals(listOf("e1") to true, diary.recorded.single())
+    }
+
+    @Test fun `a failed in-flight edit cancels the queued confirmation and reopens the correction`() = runTest {
+        val (vm, state) = viewModel()
+        diary.entries.value = waiting()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        diary.beforeUpdate = { gate.await(); throw java.io.IOException() }
+        vm.onEditStart("e1")
+        vm.onEditGrams("125")
+        vm.onEditCommit()
+        vm.onConfirm(true)
+        gate.complete(Unit)
+        assertTrue(diary.recorded.isEmpty())
+        assertFalse(state.value.confirm!!.busy)
+        assertEquals("125", state.value.editing!!.grams)
+    }
+
+    @Test fun `a failed correction keeps the draft for retry and never records the original portion`() = runTest {
+        val (vm, state) = viewModel()
+        diary.entries.value = waiting()
+        diary.beforeUpdate = { throw java.io.IOException() }
+        vm.onEditStart("e1")
+        vm.onEditGrams("125")
+        vm.onConfirm(true)
+        assertTrue(diary.recorded.isEmpty())
+        assertFalse(state.value.confirm!!.busy)
+        assertEquals("125", state.value.editing!!.grams)
+        assertEquals(Texts.EDIT_FAILED, state.value.notice)
+    }
+
+    @Test fun `pending ingredients update the preview and are applied before recording`() = runTest {
+        diary.entries.value = listOf(dish().copy(pending = true))
+        val (vm, state) = viewModel()
+        vm.onPartEditStart("d1", 1)
+        vm.onPartGrams("100")
+        val preview = state.value.confirm!!.entries.single()
+        assertEquals(140.0, preview.grams, 0.0)
+        assertEquals(267.2, preview.kcal!!, 0.001)
+        vm.onConfirm(true)
+        assertNull(state.value.partEdit)
+        assertEquals(Triple("d1", 1, 100.0), diary.partChanges.single())
+        assertEquals(listOf("d1") to true, diary.recorded.single())
+    }
+
+    @Test fun `confirming a different food does not throw away the open edit`() = runTest {
+        val (vm, state) = viewModel()
+        diary.entries.value = listOf(entry("a").copy(pending = true), entry("b"))
+        vm.onEditStart("b")
+        vm.onEditName("рис")
+        vm.onConfirm(true)
+        assertEquals("рис", state.value.editing!!.name)
+        vm.onEditCommit()
+        assertEquals(Triple("b", null, "рис"), diary.updates.single())
+    }
+
     @Test fun `a swiped food leaves the chat and the totals at once, and is deleted when the undo time is over`() = runTest {
         val (vm, state) = viewModel()
         diary.entries.value = listOf(entry("a", "гречка", kcal = 184.0), entry("b", "кофе", kcal = 20.0))
@@ -804,6 +930,22 @@ class MainViewModelTest {
     private val beet = dev.dietapp.data.domain.DishPart("свёкла", 40.0, dev.dietapp.data.domain.Per100(43.0, 1.6, 0.2, 9.6))
     private val beef = dev.dietapp.data.domain.DishPart("говядина", 50.0, dev.dietapp.data.domain.Per100(250.0, 26.0, 15.0, 0.0))
     private fun dish() = entry("d1", name = "борщ", grams = 90.0, kcal = 142.2).copy(parts = listOf(beet, beef))
+
+    @Test fun `editing an ingredient replaces just its dish in the meal macros`() = runTest {
+        val (vm, state) = viewModel()
+        val side = entry("side").copy(mealId = "m")
+        val soup = dish().copy(mealId = "m", position = 1)
+        diary.entries.value = listOf(side, soup)
+        val header = state.value.feed.filterIsInstance<FeedItem.EntryItem>().first().header!!
+        vm.onPartEditStart("d1", 1)
+        vm.onPartGrams("100")
+        val preview = header.preview(null, state.value.partEdit)!!
+        assertEquals(451.2, preview.kcal, 1e-9)
+        assertEquals(33.44, preview.protein!!, 1e-9)
+        assertEquals(16.28, preview.fat!!, 1e-9)
+        assertEquals(43.74, preview.carbs!!, 1e-9)
+        assertEquals(326.2, state.value.totals.kcal, 1e-9)
+    }
 
     @Test fun `the chevron of a dish opens its ingredients, and again folds them`() = runTest {
         diary.entries.value = listOf(dish())

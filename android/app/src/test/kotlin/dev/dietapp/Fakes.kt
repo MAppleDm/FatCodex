@@ -121,7 +121,11 @@ class FakeDiary : DiaryRepository {
         Sent(text, image, day, now, source).also { sent += it; onSend(it) }
     }
 
-    override suspend fun updateEntry(id: String, grams: Double?, name: String?) { updates += Triple(id, grams, name) }
+    var beforeUpdate: suspend () -> Unit = {}
+    override suspend fun updateEntry(id: String, grams: Double?, name: String?) {
+        beforeUpdate()
+        updates += Triple(id, grams, name)
+    }
     val partChanges = mutableListOf<Triple<String, Int, Double>>()
     override suspend fun updatePart(entryId: String, index: Int, grams: Double) { partChanges += Triple(entryId, index, grams) }
     override suspend fun deleteEntry(id: String) { deletedEntries += id }
