@@ -25,6 +25,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the main screen can do. The view model implements it; the screen only knows this interface. */
 interface MainActions {
@@ -190,7 +192,7 @@ class MainViewModel @Inject constructor(
                 diary.addWeight(l.day, kg, clock.instant())
                 _effects.tryEmit(UiEffect.Confirm)
             } else {
-                diary.sendMessage(text, null, l.day, now(), MessageSource.Text)
+                withContext(NonCancellable) { diary.sendMessage(text, null, l.day, now(), MessageSource.Text) }
             }
         }
     }
@@ -200,7 +202,7 @@ class MainViewModel @Inject constructor(
         val caption = l.draft.trim().takeIf { it.isNotEmpty() }
         closeEdits()
         update { it.copy(cameraOpen = false, draft = "", notice = null) }
-        viewModelScope.launch { diary.sendMessage(caption, jpeg, l.day, now(), MessageSource.Photo) }
+        viewModelScope.launch { withContext(NonCancellable) { diary.sendMessage(caption, jpeg, l.day, now(), MessageSource.Photo) } }
     }
 
     /**
@@ -373,7 +375,7 @@ class MainViewModel @Inject constructor(
     }
 
     override fun onMessageRetry(messageId: String) {
-        viewModelScope.launch { diary.retryOutbox(messageId) }
+        viewModelScope.launch { withContext(NonCancellable) { diary.retryOutbox(messageId) } }
     }
 
     override fun onMessageDiscard(messageId: String) {

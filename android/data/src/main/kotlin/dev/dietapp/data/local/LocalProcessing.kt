@@ -155,6 +155,7 @@ class LocalMessageProcessor(
         }
 
         db.withTransaction {
+            if (db.outbox().get(row.id)?.state != "queued") return@withTransaction
             val touched = ArrayList<Pair<Int, EntryRow>>()
             // what the user should see under their message, besides new entries
             val replies = ArrayList<Pair<String, String?>>() // the line, and the entry it is about
@@ -379,8 +380,8 @@ class LocalEngine @Inject constructor(
     /** Ticks each time a message has become diary entries (drives the haptic confirmation). */
     val confirmations: SharedFlow<Unit> = _confirmations.asSharedFlow()
 
-    suspend fun run() = mutex.withLock {
-        for (row in db.outbox().queued()) {
+    suspend fun run(limit: Int = Int.MAX_VALUE) = mutex.withLock {
+        for (row in db.outbox().queued().take(limit)) {
             val started = System.nanoTime()
             trace.log("message", "processing \"${row.text ?: "(photo)"}\"" + (if (row.hasImage) " with a photo" else "") +
                 (row.pendingQuestion?.let { " as the answer to \"$it\"" } ?: ""))
@@ -394,7 +395,11 @@ class LocalEngine @Inject constructor(
             } catch (e: Throwable) {
                 val message = (e as? AppError)?.message ?: t("Не удалось разобрать сообщение", "Could not read the message") + " (${e.javaClass.simpleName}). $JOURNAL_HINT"
                 trace.error("message", "failed: $message", e.takeIf { it !is AppError })
-                db.outbox().upsert(row.copy(state = "failed", error = message, attempts = row.attempts + 1))
+                db.withTransaction {
+                    if (db.outbox().get(row.id)?.state == "queued") {
+                        db.outbox().upsert(row.copy(state = "failed", error = message, attempts = row.attempts + 1))
+                    }
+                }
             }
         }
     }

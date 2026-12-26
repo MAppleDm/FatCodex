@@ -303,7 +303,7 @@ class FoodAgentTest {
         say("гречка 200")
         request()
         env.clock.advanceSeconds(60)
-        env.enqueue(200, turn("record_food" to """{"items": []}"""))
+        repeat(3) { env.enqueue(200, turn("record_food" to """{"items": []}""")) }
         say("с макаронами также")
         val user = request()["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
         val context = Json.parseToJsonElement(user.substringAfter("context: ").substringBefore("\nmessage:")).jsonObject
@@ -541,7 +541,7 @@ class FoodAgentTest {
         withKey(); withCasein()
         env.webServer.enqueue(html.setBody("<html></html>"))
         env.enqueue(200, turn("web_search" to """{"query": "казеин"}"""))
-        env.enqueue(200, turn("record_food" to """{"items": []}"""))
+        repeat(3) { env.enqueue(200, turn("record_food" to """{"items": []}""")) }
         say("найди казеин")
         env.enqueue(200, turn("delete_food" to """{"id": "my:1", "sure": true}"""))
         env.enqueue(200, turn("record_food" to """{"items": []}"""))
