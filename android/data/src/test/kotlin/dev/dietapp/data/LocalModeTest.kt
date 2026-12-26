@@ -204,8 +204,9 @@ class LocalModeTest {
 
     @Test fun `a message with no food leaves a note instead of silence`() = runTest {
         needAgent()
-        env.enqueue(200, toolCall("[]"))
+        repeat(3) { env.enqueue(200, toolCall("[]")) }
         say("привет")
+        assertEquals(3, env.server.requestCount)
         assertTrue(entries().isEmpty())
         assertEquals(listOf("Не нашёл в сообщении еды."), env.localDiary.observeDay(DAY).first().notes.map { it.text })
     }
@@ -484,7 +485,7 @@ class LocalModeTest {
     @Test fun `the chosen language is used for what the app writes`() = runTest {
         needAgent()
         env.mode.setLanguage(dev.dietapp.data.domain.Language.En)
-        env.enqueue(200, toolCall("[]"))
+        repeat(3) { env.enqueue(200, toolCall("[]")) }
         say("привет")
         assertEquals("Found no food in the message.", env.db.notes().observeDay(DAY.toString()).first().single().text)
         env.mode.setLanguage(dev.dietapp.data.domain.Language.Ru)

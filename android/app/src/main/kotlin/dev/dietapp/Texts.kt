@@ -72,6 +72,7 @@ object Texts {
         dev.dietapp.data.domain.AgentStep.Reading -> t("читаю", "reading")
         dev.dietapp.data.domain.AgentStep.Looking -> t("смотрю фото", "looking at the photo")
         dev.dietapp.data.domain.AgentStep.Thinking -> t("думаю", "thinking")
+        dev.dietapp.data.domain.AgentStep.Retrying -> t("попытка ${status.detail}", "attempt ${status.detail}")
         dev.dietapp.data.domain.AgentStep.SearchBase -> t("ищу в базе", "searching the base")
         dev.dietapp.data.domain.AgentStep.SearchWeb -> t("ищу в интернете", "searching the web")
         dev.dietapp.data.domain.AgentStep.ReadPage -> status.detail?.let { t("читаю $it", "reading $it") } ?: t("читаю страницу", "reading a page")

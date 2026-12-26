@@ -2,6 +2,12 @@
 
 User-facing releases follow `vMAJOR.MINOR.PATCH`. See [RELEASING.md](RELEASING.md).
 
+## v0.8.0 — 2026-12-26
+
+- Text and photo requests keep running after you leave the diary or swipe it away. Tap the progress notification to reopen FatCodex. Notification permission is optional.
+- DeepSeek gets up to three attempts per request when a connection fails, an answer is malformed or nothing is recognized. The diary shows the current retry. Completed tool actions are preserved.
+- Android version code is now 9. The APK can update v0.7.0 in place.
+
 ## v0.7.0 — 2026-12-20
 
 - The diary groups foods from one message into a meal. See calories, protein, fat and carbs for the whole meal and for each portion. A dash marks any macro that cannot be calculated from the available data.

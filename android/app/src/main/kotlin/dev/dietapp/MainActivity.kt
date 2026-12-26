@@ -1,10 +1,15 @@
 package dev.dietapp
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
 import android.os.Build
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -31,6 +36,7 @@ import dev.dietapp.coreui.AppTheme
 import dev.dietapp.coreui.CoreTexts
 import dev.dietapp.data.domain.Language
 import dev.dietapp.data.local.ModeStore
+import dev.dietapp.data.sync.AgentNotifications
 import javax.inject.Inject
 import dev.dietapp.ui.AppRoot
 import dev.dietapp.ui.body.BodyViewModel
@@ -64,11 +70,30 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var lock: AppLock
     @Inject lateinit var sound: SoundPoolPlayer
     @Inject lateinit var themes: ThemeStore
+    @Inject lateinit var agentNotifications: AgentNotifications
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) agentNotifications.refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         sound.warmUp()
+        // Ask once, on the first actual model request. A refusal never blocks the worker.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            val prefs = getSharedPreferences("notifications", MODE_PRIVATE)
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    agentNotifications.statuses.collect { active ->
+                        if (active.isNotEmpty() && !lock.locked.value && !prefs.getBoolean("asked", false)) {
+                            prefs.edit().putBoolean("asked", true).apply()
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+            }
+        }
         // Appearance is read before the first frame. Language changes rebuild screens while keeping their view models.
         setContent {
             val language by modes.language.collectAsState()

@@ -202,22 +202,9 @@ class ModelParser(
     override suspend fun parse(request: ParseRequest): ParseResult {
         val key = keyProvider()?.takeIf { it.isNotBlank() } ?: throw ModelFailure.Auth("no key set")
         if (tools != null) return agent(request, key, tools)
-        val body = requestBody(request)
-        var last: ModelFailure? = null
-        for (attempt in 0..retries) {
-            try {
-                val answer = call(key, body, round = 0, attempt = attempt, newFrom = 1)
-                return Normalizer.fromRaw(extractItems(answer), request.context.entries, threshold)
-            } catch (e: BadModelOutput) {
-                trace.error("model", "unusable answer: ${e.message}")
-                last = ModelFailure.BadOutput(e.message ?: "")
-            } catch (e: ModelFailure) {
-                if (!e.retryable) throw e
-                last = e
-            }
-            if (attempt < retries) pause(backoffMs shl attempt)
+        return callWithRetries(request, key, requestBody(request), round = 0, newFrom = 1) { answer, _ ->
+            Normalizer.fromRaw(extractItems(answer), request.context.entries, threshold)
         }
-        throw last!!
     }
 
     // ---------- the agent ----------
@@ -240,29 +227,28 @@ class ModelParser(
                 put("role", "system")
                 put("content", "This is the last round: call record_food now with what you have (reply first if the user must know something).")
             }
-            val answer = callWithRetries(key, agentBody(messages, tools, forceRecord = last), step, newFrom)
+            val body = agentBody(messages, tools, forceRecord = last)
+            val hasReply = notes.isNotEmpty() || changes.isNotEmpty() || proposals.isNotEmpty()
+            val turn = callWithRetries(request, key, body, step, newFrom) { answer, finalAttempt ->
+                decodeTurn(answer, request, last, hasReply, finalAttempt)
+            }
             newFrom = messages.size
-            val message = (answer["choices"] as? JsonArray)?.firstOrNull()?.jsonObject?.get("message") as? JsonObject
-                ?: throw ModelFailure.BadOutput("no choices")
-            val calls = (message["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            if (calls.isEmpty()) return proseAnswer(answer, message, request, notes, changes).copy(changedBase = changedBase)
+            val message = turn.message
+            if (turn.calls.isEmpty()) {
+                val reply = requireNotNull(turn.recorded)
+                return reply.copy(notes = notes + reply.notes, changes = changes, proposals = proposals.values.toList(), changedBase = changedBase)
+            }
 
             messages += buildJsonObject {
                 put("role", "assistant")
                 put("content", message["content"] ?: JsonNull)
                 // with tools in the request, DeepSeek wants every earlier round's reasoning back (400 otherwise)
                 message["reasoning_content"]?.takeIf { it !is JsonNull }?.let { put("reasoning_content", it) }
-                put("tool_calls", JsonArray(calls))
+                put("tool_calls", message.getValue("tool_calls"))
             }
-            var recorded: JsonArray? = null
-            for (call in calls) {
-                val id = (call["id"] as? JsonPrimitive)?.content ?: ""
-                val fn = call["function"] as? JsonObject
-                val name = (fn?.get("name") as? JsonPrimitive)?.content ?: ""
-                val args = (fn?.get("arguments") as? JsonPrimitive)?.content?.let { loose(it) as? JsonObject } ?: JsonObject(emptyMap())
+            for ((id, name, args) in turn.calls) {
                 val result: JsonElement = if (name == prompts.toolName) {
                     request.onStep(AgentStatus(AgentStep.Recording))
-                    recorded = (args["items"] as? JsonArray) ?: JsonArray(emptyList())
                     buildJsonObject { put("ok", true) }
                 } else {
                     stepOf(name, args)?.let(request.onStep)
@@ -282,36 +268,66 @@ class ModelParser(
                     put("content", COMPACT.encodeToString(JsonElement.serializer(), result))
                 }
             }
-            recorded?.let { items ->
-                return try {
-                    Normalizer.fromRaw(items, request.context.entries, threshold)
-                        .copy(notes = notes, proposals = proposals.values.toList(), changes = changes, changedBase = changedBase).also { r ->
-                        trace.log("model", "done in ${step + 1} round(s): " + r.items.joinToString("; ") {
-                            "${it.action.name.lowercase()} ${it.name} ${it.grams} g" + (it.foodId?.let { id -> " [$id]" } ?: "")
-                        }.ifEmpty { "no items" } + (r.clarifyQuestion?.let { "; question: $it" } ?: "") +
-                            r.proposals.joinToString("") { p -> "; proposal for ${p.forItem}: ${p.choices.size} option(s)" } +
-                            r.changes.joinToString("") { c -> "; waits for the user: ${c.question.lineSequence().first()}" })
-                    }
-                } catch (e: BadModelOutput) {
-                    trace.error("model", "record_food arguments unusable: ${e.message}: ${short(items.toString(), 600)}")
-                    throw ModelFailure.BadOutput(e.message ?: "")
+            turn.recorded?.let { parsed ->
+                return parsed.copy(notes = notes, proposals = proposals.values.toList(), changes = changes, changedBase = changedBase).also { r ->
+                    trace.log("model", "done in ${step + 1} round(s): " + r.items.joinToString("; ") {
+                        "${it.action.name.lowercase()} ${it.name} ${it.grams} g" + (it.foodId?.let { id -> " [$id]" } ?: "")
+                    }.ifEmpty { "no items" } + (r.clarifyQuestion?.let { "; question: $it" } ?: "") +
+                        r.proposals.joinToString("") { p -> "; proposal for ${p.forItem}: ${p.choices.size} option(s)" } +
+                        r.changes.joinToString("") { c -> "; waits for the user: ${c.question.lineSequence().first()}" })
                 }
             }
         }
         throw ModelFailure.BadOutput("no record_food after $maxSteps rounds")
     }
 
-    /** No tool call: items written as JSON in prose, or just a sentence for the user. */
-    private fun proseAnswer(
-        answer: JsonObject, message: JsonObject, request: ParseRequest, notes: List<String>, changes: List<BaseChange>,
-    ): ParseResult {
-        try {
-            return Normalizer.fromRaw(extractItems(answer), request.context.entries, threshold).copy(notes = notes, changes = changes)
-        } catch (e: BadModelOutput) {
-            val text = (message["content"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim().orEmpty()
-            if (text.isEmpty() && notes.isEmpty() && changes.isEmpty()) throw ModelFailure.BadOutput(e.message ?: "")
-            return ParseResult(emptyList(), null, notes + listOfNotNull(text.take(500).ifEmpty { null }), changes = changes)
+    private data class ToolCall(val id: String, val name: String, val args: JsonObject)
+    private data class Turn(val message: JsonObject, val calls: List<ToolCall>, val recorded: ParseResult?)
+
+    /** Validate the entire turn before running any tool. Retrying must never replay a save or deletion. */
+    private fun decodeTurn(
+        answer: JsonObject, request: ParseRequest, last: Boolean, hasReply: Boolean, finalAttempt: Boolean,
+    ): Turn {
+        val choice = (answer["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+        val message = choice?.get("message") as? JsonObject ?: throw BadModelOutput("no message")
+        if ((choice["finish_reason"] as? JsonPrimitive)?.content == "length") throw BadModelOutput("truncated answer")
+        val calls = (message["tool_calls"] as? JsonArray).orEmpty().map { raw ->
+            val call = raw as? JsonObject ?: throw BadModelOutput("invalid tool call")
+            val fn = call["function"] as? JsonObject
+            val name = (fn?.get("name") as? JsonPrimitive)?.content ?: throw BadModelOutput("missing tool name")
+            val args = (fn["arguments"] as? JsonPrimitive)?.content?.let { loose(it) as? JsonObject }
+                ?: throw BadModelOutput("invalid $name arguments")
+            if (name != prompts.toolName && stepOf(name, args) == null) throw BadModelOutput("unknown tool $name")
+            ToolCall((call["id"] as? JsonPrimitive)?.content.orEmpty(), name, args)
         }
+        val record = calls.lastOrNull { it.name == prompts.toolName }
+        val result = when {
+            calls.isEmpty() -> proseAnswer(answer, message, request)
+            record != null -> {
+                val items = record.args["items"] as? JsonArray ?: throw BadModelOutput("missing items")
+                Normalizer.fromRaw(items, request.context.entries, threshold)
+            }
+            last -> throw BadModelOutput("missing final record_food")
+            else -> null
+        }
+        // A reply, a proposal or a base edit can legitimately finish with no food.
+        // For a bare empty result, give recognition another chance before reporting "no food".
+        if (!finalAttempt && !hasReply && result != null && result.items.isEmpty() && result.clarifyQuestion == null &&
+            result.notes.isEmpty() && calls.none { it.name != prompts.toolName }
+        ) throw BadModelOutput("nothing recognized")
+        return Turn(message, calls, result)
+    }
+
+    private fun proseAnswer(answer: JsonObject, message: JsonObject, request: ParseRequest): ParseResult {
+        val text = (message["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+        if (text.isEmpty()) throw BadModelOutput("empty response")
+        val items = try {
+            extractItems(answer)
+        } catch (e: BadModelOutput) {
+            if (text.startsWith("{") || text.startsWith("[") || text.startsWith("```")) throw e
+            return ParseResult(emptyList(), null, notes = listOf(text.take(500)))
+        }
+        return Normalizer.fromRaw(items, request.context.entries, threshold)
     }
 
     /** [forceRecord]: the last round, where only record_food (and reply) are left to call. */
@@ -338,18 +354,25 @@ class ModelParser(
 
     private fun toolName(spec: JsonObject): String? = ((spec["function"] as? JsonObject)?.get("name") as? JsonPrimitive)?.content
 
-    private suspend fun callWithRetries(key: String, body: JsonObject, round: Int, newFrom: Int): JsonObject {
-        var last: ModelFailure? = null
+    private suspend fun <T> callWithRetries(
+        request: ParseRequest, key: String, body: JsonObject, round: Int, newFrom: Int,
+        decode: (JsonObject, finalAttempt: Boolean) -> T,
+    ): T {
         for (attempt in 0..retries) {
-            try {
-                return call(key, body, round, attempt, newFrom)
-            } catch (e: ModelFailure) {
-                if (!e.retryable) throw e
-                last = e
+            if (attempt > 0) {
+                request.onStep(AgentStatus(AgentStep.Retrying, "${attempt + 1}/${retries + 1}"))
+                pause(backoffMs shl (attempt - 1))
             }
-            if (attempt < retries) pause(backoffMs shl attempt)
+            try {
+                return decode(call(key, body, round, attempt, newFrom), attempt == retries)
+            } catch (e: BadModelOutput) {
+                trace.error("model", "unusable answer: ${e.message}")
+                if (attempt == retries) throw ModelFailure.BadOutput(e.message.orEmpty())
+            } catch (e: ModelFailure) {
+                if (!e.retryable || attempt == retries) throw e
+            }
         }
-        throw last!!
+        error("negative retry count")
     }
 
     // ---------- request ----------

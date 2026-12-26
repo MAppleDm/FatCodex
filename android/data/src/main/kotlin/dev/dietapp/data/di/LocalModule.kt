@@ -49,6 +49,7 @@ object LocalModule {
         .connectTimeout(10, TimeUnit.SECONDS)
         // the agent thinks before it answers: a round over a long day can take a minute
         .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(125, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
@@ -70,8 +71,8 @@ object LocalModule {
 
     @Provides @Singleton
     fun parserChooser(model: ModelParser, secrets: SecretStore, log: DiagLog): ParserChooser =
-        // web pages, a few tool rounds and the agent's thinking take longer than a plain parse
-        ParserChooser(model, hasKey = { secrets.hasKey.value }, trace = log, budgetMs = 240_000)
+        // Leave room for three timed-out calls and backoff within a single worker.
+        ParserChooser(model, hasKey = { secrets.hasKey.value }, trace = log, budgetMs = 420_000)
 
     @Provides @Singleton
     fun processor(

@@ -14,6 +14,9 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.dietapp.data.di.AppScope
+import dev.dietapp.data.db.AppDatabase
+import dev.dietapp.data.local.AppMode
+import dev.dietapp.data.local.ModeStore
 import dev.dietapp.data.repo.SyncTrigger
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -61,19 +64,23 @@ class WorkManagerSyncTrigger @Inject constructor(
 
 /**
  * The trigger the rest of the app uses: with a server it pushes/pulls through [WorkManagerSyncTrigger];
- * in local mode there is nothing to send anywhere, so it just works through the queued messages on the phone.
+ * in local mode each send appends a durable job for the oldest queued message.
  */
 @Singleton
 class AppSyncTrigger @Inject constructor(
-    private val mode: dev.dietapp.data.local.ModeStore,
+    private val mode: ModeStore,
     private val server: WorkManagerSyncTrigger,
-    private val local: dev.dietapp.data.local.LocalEngine,
+    private val db: AppDatabase,
+    @ApplicationContext private val context: Context,
     @AppScope private val scope: CoroutineScope,
 ) : SyncTrigger {
     override fun requestSync(pull: Boolean) {
         when (mode.mode.value) {
-            dev.dietapp.data.local.AppMode.Local -> scope.launch { local.run() }
-            dev.dietapp.data.local.AppMode.Server -> server.requestSync(pull)
+            AppMode.Local -> if (pull) {
+                // Recover a process death between committing to Room and scheduling work.
+                scope.launch { AgentWorker.recover(context, db.outbox().queued().size) }
+            } else AgentWorker.enqueue(context)
+            AppMode.Server -> server.requestSync(pull)
             null -> Unit
         }
     }

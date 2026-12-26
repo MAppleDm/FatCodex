@@ -49,6 +49,44 @@ class AgentStepsTest {
 
     private val oatmeal = """{"items": [{"action": "add", "name": "овсянка", "grams": 60, "confidence": 0.9}]}"""
 
+    @Test fun `empty recognition and a broken record are retried with progress`() = runTest {
+        env.enqueue(200, turn("record_food" to """{"items":[]}"""))
+        env.enqueue(200, turn("record_food" to """{"items":[{"name":"овсянка","grams":0}]}"""))
+        env.enqueue(200, turn("record_food" to oatmeal))
+        val steps = mutableListOf<AgentStatus>()
+        val result = env.model.parse(ParseRequest("овсянка", onStep = { steps += it }))
+        assertEquals("овсянка", result.items.single().name)
+        assertEquals(listOf("2/3", "3/3"), steps.filter { it.step == AgentStep.Retrying }.map { it.detail })
+        assertEquals(3, env.server.requestCount)
+    }
+
+    @Test fun `network and decoding errors share three attempts and leave the photo for manual retry`() = runTest {
+        env.enqueue(503, "{}")
+        env.enqueue(200, """{"choices":[]}""")
+        env.enqueue(200, turn("record_food" to "{"))
+        val photo = byteArrayOf(1, 2, 3)
+        env.localDiary.sendMessage(null, photo, DAY, NOW, MessageSource.Photo)
+        assertEquals(3, env.server.requestCount)
+        val failed = env.db.outbox().observeAll().first().single()
+        assertEquals("failed", failed.state)
+        assertTrue(photo.contentEquals(env.files.read(failed.id)))
+        env.enqueue(200, turn("record_food" to oatmeal))
+        env.localDiary.retryOutbox(failed.id)
+        assertEquals(1, env.db.entries().forDay(DAY.toString()).size)
+        assertNull(env.files.read(failed.id))
+    }
+
+    @Test fun `an invalid final turn retries only that turn and does not replay tools`() = runTest {
+        env.enqueue(200, turn("reply" to """{"text":"готово"}"""))
+        env.enqueue(200, turn("reply" to """{"text":"лишнее"}""", "record_food" to "{}"))
+        env.enqueue(200, turn("record_food" to oatmeal))
+        val result = env.model.parse(ParseRequest("овсянка"))
+        assertEquals(listOf("готово"), result.notes)
+        assertEquals(3, env.server.requestCount)
+        env.server.takeRequest()
+        assertEquals(env.server.takeRequest().body.readUtf8(), env.server.takeRequest().body.readUtf8())
+    }
+
     @Test fun `each tool the agent uses is a step, and a page is named by its site only`() = runTest {
         val page = env.webServer.url("/food/232505.php?secret=1")
         env.enqueue(200, turn("search_foods" to """{"query": "овсянка"}"""))
